@@ -15,7 +15,7 @@ import requests
 
 from .verification import match_official_evidence
 from .capture import capture_page, save_snapshot
-from .releases import extract_release_records, release_indexes, discover_release_links, version_matches
+from .releases import extract_release_records, release_indexes, discover_release_links, version_matches, known_issues_target
 from .scraper import Collector, SEEDS, HOSTS, VERSION, canonical, export, now, redact_text
 
 CATEGORIES = {
@@ -291,7 +291,7 @@ def main(argv=None):
         if args.search == 'brave':
             found, coverage['discovery'] = discover_brave(plan)
             seeds.extend(found)
-        queue = deque((canonical(u), 0) for u in (seeds or list(dict.fromkeys(release_indexes() + SEEDS + EXTRA_SEEDS))))
+        queue = deque((canonical(u), 0) for u in (seeds or list(dict.fromkeys([known_issues_target(args.version)] + release_indexes() + EXTRA_SEEDS[:2] + [u for u in SEEDS if urlsplit(u).path.rstrip('/') != '/s/issues'] + EXTRA_SEEDS[2:]))))
         collector = Collector(timeout=args.timeout, browser=args.playwright,
                               diagnostics=args.output / 'diagnostics' if args.diagnostics else None)
         visited = set()
@@ -321,6 +321,8 @@ def main(argv=None):
                         anchors.sort(key=lambda a: (0 if args.version in a['href'] else 1, a['href']))
                         for a in anchors:
                             link = canonical(urljoin(final, a['href']))
+                            if urlsplit(link).hostname == 'help.salesforce.com' and urlsplit(link).path.rstrip('/') == '/s/issues':
+                                continue  # Keep the version/product filters; do not revisit an unfiltered landing page.
                             if urlsplit(link).hostname in HOSTS and re.search(r'release|whatsnew|issue|support|upgrade|requirement|compatib|security|api|lifecycle', link, re.I):
                                 if link in requested_links:
                                     queue.appendleft((link, depth + 1))
