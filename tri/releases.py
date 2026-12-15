@@ -1,7 +1,7 @@
 """Extract short release rows and explicit release-date labels without guessing dates."""
 from datetime import datetime
 import re
-from urllib.parse import urljoin, urlsplit
+from urllib.parse import urljoin, urlsplit, quote
 
 from bs4 import BeautifulSoup
 from .scraper import VERSION, now
@@ -37,6 +37,17 @@ def version_matches(observed, requested):
         return False
     observed_parts, requested_parts = observed.split('.'), requested.split('.')
     return observed_parts[:2] == requested_parts if len(requested_parts) == 2 else observed_parts == requested_parts
+
+
+def known_issues_target(version):
+    """Use the public Tableau facet and the entered version, not Salesforce-wide results."""
+    if not version_matches(version, version):
+        raise ValueError('Invalid Tableau version')
+    products = ['Tableau Cloud', 'Tableau Desktop', 'Tableau Next', 'Tableau Server',
+                'Tableau Bridge', 'Tableau Prep Builder', 'Tableau Mobile',
+                'Tableau APIs and Extensions']
+    facet = ','.join('Tableau|' + product for product in products)
+    return 'https://help.salesforce.com/s/issues#q=' + quote(version, safe='') + '&f[sfcategoryfull]=' + quote(facet, safe=',')
 
 
 def release_indexes():
