@@ -13,7 +13,7 @@ from bs4 import BeautifulSoup
 import requests
 
 from .verification import match_official_evidence
-from .releases import extract_release_records, release_indexes, discover_release_links
+from .releases import extract_release_records, release_indexes, discover_release_links, version_matches
 from .scraper import Collector, SEEDS, HOSTS, VERSION, canonical, export, now, redact_text
 
 CATEGORIES = {
@@ -80,7 +80,8 @@ def extract(html, url, product, version, cutoff):
             continue
         local_versions = set(VERSION.findall(context))
         explicit = local_versions or page_versions
-        relevant = any(v == version or v.startswith(version + '.') for v in explicit)
+        matching_versions = sorted(v for v in explicit if version_matches(v, version))
+        relevant = bool(matching_versions)
         # Cross-product mentions are not silently attributed to the requested product.
         supported = [p for p in PRODUCTS if p.lower() in (title + ' ' + context).lower()]
         if product.lower() not in (title + ' ' + context + ' ' + url).lower():
@@ -103,7 +104,8 @@ def extract(html, url, product, version, cutoff):
         evidence = dict(source_url=url, source_type=source_type(url), source_excerpt=excerpt,
                         section=label, retrieved_at=now(), content_hash=hashlib.sha256(excerpt.encode()).hexdigest())
         limitations = [excerpt] if re.search(r'limit|not supported|cannot|requires', excerpt, re.I) else []
-        record = dict(product=product, version=version if relevant else None,
+        record = dict(product=product, version=matching_versions[0] if len(matching_versions) == 1 else None,
+            matching_source_versions=matching_versions,
             requested_version=version, feature_name=label, category=categories[0], categories=categories,
             description=excerpt, technical_details=None, business_benefit=None,
             availability=availability, supported_products=supported, platform_availability=[],
@@ -195,7 +197,7 @@ def write_reports(output, records, inventory, coverage, target):
     missing = [c for c in sections if not any(c in r['categories'] for r in eligible)]
     catalog = list({(r['product'], r['version'], r['url']): r for r in coverage.get('release_catalog', [])}.values())
     requested = target['version']
-    matches = [r for r in catalog if r['version'] == requested or r['version'].startswith(requested + '.')]
+    matches = [r for r in catalog if version_matches(r['version'], requested)]
     discovery_status = 'discovered' if matches else 'not_observed_in_visited_pages' if catalog else 'unable_to_verify'
     summary = dict(target=target, version_discovery=dict(status=discovery_status,
         matched_releases=matches, observed_versions=sorted({r['version'] for r in catalog}, reverse=True),
