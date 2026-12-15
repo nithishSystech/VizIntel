@@ -203,7 +203,7 @@ def write_reports(output, records, inventory, coverage, target):
     requested = target['version']
     matches = [r for r in catalog if version_matches(r['version'], requested)]
     discovery_status = 'discovered' if matches else 'not_observed_in_visited_pages' if catalog else 'unable_to_verify'
-    summary = dict(target=target, collected_pages=len(pages), phase=coverage.get('phase', 'analyze'), version_discovery=dict(status=discovery_status,
+    summary = dict(target=target, collected_pages=len(pages), phase=coverage.get('phase', 'analyze'), source_scope=coverage.get('source_scope', 'offline_or_unspecified'), version_discovery=dict(status=discovery_status,
         matched_releases=matches, observed_versions=sorted({r['version'] for r in catalog}, reverse=True),
         note='Absence from a bounded or failed crawl is not proof that a release does not exist.'), generated_at=now(), total_candidates=len(records),
         release_related_candidates=len(eligible), missing_categories=missing,
@@ -291,7 +291,11 @@ def main(argv=None):
         if args.search == 'brave':
             found, coverage['discovery'] = discover_brave(plan)
             seeds.extend(found)
-        queue = deque((canonical(u), 0) for u in (seeds or list(dict.fromkeys([known_issues_target(args.version)] + release_indexes() + EXTRA_SEEDS[:2] + [u for u in SEEDS if urlsplit(u).path.rstrip('/') != '/s/issues'] + EXTRA_SEEDS[2:]))))
+        defaults = [known_issues_target(args.version)]
+        if args.phase == 'analyze':
+            defaults += release_indexes() + EXTRA_SEEDS[:2] + [u for u in SEEDS if urlsplit(u).path.rstrip('/') != '/s/issues'] + EXTRA_SEEDS[2:]
+        coverage['source_scope'] = 'explicit_source_list' if seeds else 'public_tableau_known_issues' if args.phase == 'collect' else 'comprehensive_discovery'
+        queue = deque((canonical(u), 0) for u in (seeds or list(dict.fromkeys(defaults))))
         collector = Collector(timeout=args.timeout, browser=args.playwright,
                               diagnostics=args.output / 'diagnostics' if args.diagnostics else None)
         visited = set()
@@ -318,13 +322,13 @@ def main(argv=None):
                         soup = BeautifulSoup(html, 'html.parser')
                         from urllib.parse import urljoin
                         anchors = soup.select('a[href]')
-                        anchors.sort(key=lambda a: (0 if args.version in a['href'] else 1, a['href']))
+                        anchors.sort(key=lambda a: (0 if '/s/issue?' in a['href'] else 1 if args.version in a['href'] else 2, a['href']))
                         for a in anchors:
                             link = canonical(urljoin(final, a['href']))
                             if urlsplit(link).hostname == 'help.salesforce.com' and urlsplit(link).path.rstrip('/') == '/s/issues':
                                 continue  # Keep the version/product filters; do not revisit an unfiltered landing page.
                             if urlsplit(link).hostname in HOSTS and re.search(r'release|whatsnew|issue|support|upgrade|requirement|compatib|security|api|lifecycle', link, re.I):
-                                if link in requested_links:
+                                if link in requested_links or (args.phase == 'collect' and urlsplit(link).hostname == 'help.salesforce.com' and urlsplit(link).path.rstrip('/') == '/s/issue'):
                                     queue.appendleft((link, depth + 1))
                                 else:
                                     queue.append((link, depth + 1))
