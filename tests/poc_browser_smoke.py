@@ -8,12 +8,14 @@ import tempfile
 import time
 from urllib.request import urlopen
 from playwright.sync_api import sync_playwright
+sys.path.insert(0,str(Path(__file__).resolve().parent.parent))
+from tri.releases import known_issues_target
 
 root=Path('poc-ui-proof');root.mkdir(exist_ok=True)
 with tempfile.TemporaryDirectory() as temp:
     temp=Path(temp)
     sources=temp/'sources.txt'
-    sources.write_text('https://help.salesforce.com/s/issues#q=2026.2&f[sfcategoryfull]=Tableau%7CTableau%20Server,Tableau%7CTableau%20Desktop,Tableau%7CTableau%20Cloud',encoding='utf-8')
+    sources.write_text(known_issues_target('2026.2'),encoding='utf-8')
     with socket.socket() as sock:
         sock.bind(('127.0.0.1',0));port=sock.getsockname()[1]
     log=(root/'server.log').open('w')
@@ -37,7 +39,13 @@ with tempfile.TemporaryDirectory() as temp:
             page.screenshot(path=str(root/'live-ui.png'),full_page=True)
             proof=dict(first_page_visible_seconds=first_page_seconds,title=page.locator('.captured-page h2').first.inner_text(),
                        source_url=page.locator('.captured-page a').first.get_attribute('href'),
+                       captured_text_excerpt=page.locator('.source-section p').first.inner_text()[:500],
                        limitation='This validates live source capture and UI delivery, not confirmed version-specific release coverage.')
+            files=list((root/'reports'/'runs').glob('*/pages.json'))
+            captured=json.loads(files[0].read_text()) if files else []
+            if captured:
+                proof['observed_versions']=captured[0].get('observed_versions',[])
+                proof['issue_links']=[link for link in captured[0].get('links',[]) if '/s/issue?' in link.get('url','')][:5]
             (root/'proof.json').write_text(json.dumps(proof,indent=2))
             print(json.dumps(proof,indent=2))
             browser.close()
