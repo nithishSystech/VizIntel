@@ -6,6 +6,8 @@ from unittest.mock import patch
 import requests
 from tri.capture import save_snapshot
 from tri.scraper import Collector, has_static_content
+from tri.releases import known_issues_target
+from urllib.parse import urlsplit, parse_qs
 
 class PocSpeedTests(unittest.TestCase):
     def test_static_content_does_not_need_browser(self):
@@ -33,6 +35,14 @@ class PocSpeedTests(unittest.TestCase):
             self.assertEqual(progress['captured_pages'],1)
             self.assertEqual(progress['processed_pages'],1)
             self.assertFalse((Path(temp)/'progress.tmp').exists())
+
+    def test_public_search_is_tableau_and_version_scoped(self):
+        for version in ['2026.2','2026.2.5','2026.3']:
+            target=known_issues_target(version)
+            filters=parse_qs(urlsplit(target).fragment)
+            self.assertEqual(filters['q'],[version])
+            self.assertIn('Tableau|Tableau Server',filters['f[sfcategoryfull]'][0])
+            self.assertNotIn('Winter',target)
 
 if __name__=='__main__':
     unittest.main()
