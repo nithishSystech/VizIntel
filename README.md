@@ -151,3 +151,24 @@ The live test now uses the default API source selection, asserts actual issue ca
 Latest validated run: https://github.com/nithishSystech/VizIntel/actions/runs/49514163739
 
 Its `poc-validation-results` artifact includes screenshots for 2026.2 and 2026.3, `proof.json`, source captures, logs and the built frontend. This verifies focused Known Issues collection and UI delivery; it does not certify comprehensive release dates, feature coverage or a client deployment.
+
+
+## Microsoft Foundry category summaries
+
+**[Connection and setup instructions](FOUNDRY_SETUP.md)**
+
+The **AI Summary** tab connects to your existing Foundry agent through Python. Configure the project endpoint and existing classic agent ID or named Responses agent, authenticate the backend with Microsoft Entra ID, and generate a summary after collection finishes. No agent is recreated or modified, and Azure credentials are never placed in React.
+
+```powershell
+python -m pip install -r requirements-foundry.txt
+Copy-Item foundry.env.example .env
+# Edit .env with your actual endpoint and existing agent ID/name.
+az login
+python -m tri.api --reports .\tableau-results
+```
+
+Eight categories cover features, user reports, official evidence, workarounds, fixes, compatibility, upgrade risks and uncertainty. Findings include exact source quotations and source links. The backend rejects malformed responses and citations absent from the supplied excerpts. These checks do not prove semantic correctness; AI summaries require review and do not certify Tableau confirmation.
+
+Summary generation is asynchronous, separately requested and cached for unchanged input/configuration. Explicit regeneration requests a fresh Azure call. Summary and collection remain separate so model latency does not delay web content. Optional Foundry dependencies are installed in the backend images; Compose reads backend values from environment/.env substitution. For deployed authentication use managed identity or approved backend secret bindings.
+
+Automated Foundry tests use mocked Azure calls. A private project connection requires your actual configuration, Azure identity and invocation permissions; no live private-agent connection is claimed from CI.
