@@ -29,9 +29,32 @@ def parse_release_date(value):
     return None
 
 
-def release_targets(version):
-    # Candidate URLs only; a successful retrieval and source passage are still required.
-    return [f'https://www.tableau.com/support/releases/{p}/{version}' for p in ('desktop', 'server', 'prep')]
+def release_indexes():
+    return ['https://www.tableau.com/support/releases',
+            'https://www.tableau.com/support/releases/server']
+
+
+def discover_release_links(html, source_url, requested_version=None):
+    """Only return links actually present on a collected official page."""
+    if urlsplit(source_url).hostname != 'www.tableau.com':
+        return []
+    soup = BeautifulSoup(html, 'html.parser')
+    links, seen = [], set()
+    for anchor in soup.select('a[href]'):
+        url = urljoin(source_url, anchor['href'])
+        parsed = urlsplit(url)
+        match = RELEASE_PATH.fullmatch(parsed.path)
+        if parsed.scheme != 'https' or parsed.hostname != 'www.tableau.com' or not match:
+            continue
+        version = match.group(2)
+        if requested_version and not (version == requested_version or version.startswith(requested_version + '.')):
+            continue
+        if url in seen:
+            continue
+        seen.add(url)
+        links.append(dict(product=PRODUCT_PATHS[match.group(1)], version=version,
+                          url=url, discovered_from=source_url))
+    return links
 
 
 def extract_release_records(html, source_url, product, requested_version, cutoff):
