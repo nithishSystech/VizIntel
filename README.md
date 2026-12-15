@@ -254,3 +254,12 @@ The entered version is passed unchanged from React to the API and the research w
 Failure lines in the research log now include their actual error message instead of just `failed`. This does not bypass access denials. A failed index must be resolved before complete release discovery can be claimed.
 
 New discovery tests and the frontend build still require execution: these changes were prepared through the GitHub connection while the Cloud workspace was unavailable.
+
+
+## Version attribution
+
+The same numeric-boundary matcher is now used for release-link discovery, metadata extraction and claim extraction. A family input (`2026.2`) can match observed `2026.2` and its patches, while a patch input (`2026.2.5`) matches only that exact patch. It cannot match `2026.2.50`, another family or a Salesforce seasonal label.
+
+Claim records retain `requested_version` separately from `matching_source_versions`. The primary `version` field is populated only when exactly one matching version is observed in the source context. A family request no longer relabels a `2026.2.5` passage as `2026.2`. Multiple source versions remain explicitly listed rather than arbitrarily choosing one. These associations do not imply affected/fixed versions; role-specific evidence is still required.
+
+Source-access failures remain independent from version matching. If a new run returns zero candidates, inspect the actual error text in its research log. These changes were prepared while the Cloud workspace was unavailable; the new version-boundary and attribution tests have not been executed here.
