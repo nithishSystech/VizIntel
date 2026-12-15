@@ -1,6 +1,6 @@
 from datetime import date
 import unittest
-from tri.releases import extract_release_records, release_targets
+from tri.releases import extract_release_records, release_indexes, discover_release_links
 
 INDEX='https://www.tableau.com/support/releases'
 # Synthetic fixture data, not independently researched release dates.
@@ -34,8 +34,16 @@ class ReleaseExtractionTests(unittest.TestCase):
         self.assertEqual(extract_release_records(HTML,INDEX,'Tableau Server','2026.2',date(2026,12,15)),[])
         self.assertEqual(extract_release_records(HTML,'https://example.org','Tableau','2026.2',date(2026,12,15)),[])
 
-    def test_requested_release_is_prioritized(self):
-        self.assertEqual(release_targets('2026.2')[0],INDEX+'/desktop/2026.2')
+    def test_release_discovery_uses_observed_links(self):
+        records=discover_release_links(HTML,INDEX,'2026.2')
+        self.assertEqual([r['version'] for r in records],['2026.2','2026.2.1'])
+        self.assertEqual(discover_release_links(HTML,INDEX,'2026.5'),[])
+        self.assertEqual(discover_release_links(HTML,'https://example.org','2026.2'),[])
+        self.assertEqual(discover_release_links('<a href="/support/releases/desktop/2026.2.5">Patch</a>',INDEX,'2026.2.5')[0]['version'],'2026.2.5')
+
+    def test_indexes_do_not_assume_a_version(self):
+        self.assertEqual(release_indexes(),[INDEX,INDEX+'/server'])
+        self.assertEqual(discover_release_links('<p>Index temporarily unavailable</p>',INDEX,'2026.3'),[])
 
 if __name__=='__main__':
     unittest.main()
