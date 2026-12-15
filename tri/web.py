@@ -11,8 +11,9 @@ from functools import partial
 from http.server import SimpleHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 from urllib.parse import unquote, urlsplit
+from .foundry import SummaryJobs, SummaryError, configuration_status
 
-REPORTS = {'progress.json','pages.json','research.json','issues.json','coverage-summary.json','sources.json','coverage.json',
+REPORTS = {'ai-summary.json','ai-summary-state.json','progress.json','pages.json','research.json','issues.json','coverage-summary.json','sources.json','coverage.json',
            'report.md','upgrade-checklist.md','comparison.xlsx','report.xlsx'}
 
 
@@ -107,7 +108,8 @@ class Jobs:
                     self.active = None
 
 class Handler(SimpleHTTPRequestHandler):
-    def __init__(self, *args, reports, assets, jobs=None, api_only=False, **kwargs):
+    def __init__(self, *args, reports, assets, jobs=None, api_only=False, summaries=None, **kwargs):
+        self.summaries = summaries
         self.api_only = api_only
         self.jobs = jobs
         self.reports, self.assets = reports.resolve(), assets.resolve()
@@ -123,7 +125,8 @@ class Handler(SimpleHTTPRequestHandler):
         self.wfile.write(body)
 
     def do_POST(self):
-        if urlsplit(self.path).path != '/api/research' or self.jobs is None:
+        summary_route = re.fullmatch(r'/api/research/([a-f0-9]{32})/summary', urlsplit(self.path).path)
+        if (urlsplit(self.path).path != '/api/research' and not summary_route) or self.jobs is None:
             self.json_response(404, {'error': 'Endpoint not found'})
             return
         origin = self.headers.get('Origin')
@@ -137,6 +140,15 @@ class Handler(SimpleHTTPRequestHandler):
             if self.headers.get_content_type() != 'application/json':
                 raise ValueError('Use Content-Type: application/json')
             body = json.loads(self.rfile.read(length))
+            if summary_route:
+                if not self.summaries:
+                    self.json_response(503, {'error': 'Summary service is not available'})
+                    return
+                if not isinstance(body, dict) or set(body) - {'regenerate'} or not isinstance(body.get('regenerate', False), bool):
+                    raise ValueError('Summary request accepts only an optional boolean regenerate field')
+                state = self.summaries.start(summary_route.group(1), force=body.get('regenerate', False))
+                self.json_response(200 if state['status'] == 'completed' else 202, state)
+                return
             if not isinstance(body, dict) or set(body) != {'version'}:
                 raise ValueError('Request must contain only version')
             job = self.jobs.start(body['version'])
@@ -145,9 +157,21 @@ class Handler(SimpleHTTPRequestHandler):
             self.json_response(400, {'error': str(exc)})
         except RuntimeError as exc:
             self.json_response(409, {'error': str(exc)})
+        except FileNotFoundError:
+            self.json_response(404, {'error': 'Research run or collected pages not found'})
 
     def do_GET(self):
         path = unquote(urlsplit(self.path).path)
+        if path == '/api/foundry':
+            self.json_response(200, configuration_status())
+            return
+        summary_route = re.fullmatch(r'/api/research/([a-f0-9]{32})/summary', path)
+        if summary_route and self.summaries:
+            try:
+                self.json_response(200, self.summaries.state(summary_route.group(1)))
+            except (FileNotFoundError, ValueError):
+                self.json_response(404, {'error': 'Summary run not found'})
+            return
         if path == '/api/health':
             self.json_response(200, {'status': 'ok', 'service': 'vizintel-api'})
             return
@@ -221,7 +245,8 @@ def main(argv=None):
         parser.error('Source URL file does not exist')
     args.reports.mkdir(parents=True, exist_ok=True)
     jobs = Jobs(args.reports, args.source_url_file, args.max_pages, args.job_timeout, phase=args.phase, source_timeout=args.source_timeout)
-    server = ThreadingHTTPServer((args.host,args.port),partial(Handler,reports=args.reports,assets=args.assets,jobs=jobs,api_only=args.api_only))
+    summaries = SummaryJobs(jobs.root)
+    server = ThreadingHTTPServer((args.host,args.port),partial(Handler,reports=args.reports,assets=args.assets,jobs=jobs,api_only=args.api_only,summaries=summaries))
     print(f'VizIntel {"API" if args.api_only else "UI + API"}: http://{args.host}:{args.port} · reports: {args.reports.resolve()}',flush=True)
     try:
         server.serve_forever()
