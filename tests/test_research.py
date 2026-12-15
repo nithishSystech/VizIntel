@@ -48,5 +48,17 @@ class ResearchTests(unittest.TestCase):
             wb.close()
             self.assertIn('Evidence 1', (root/'out'/'report.md').read_text())
 
+    def test_family_preserves_source_patch_version(self):
+        html = HTML.replace('2026.3', '2026.2.5')
+        row = extract(html, 'https://help.tableau.com/releases/2026.2.5',
+                      'Tableau', '2026.2', date(2026, 12, 15))[0]
+        self.assertEqual(row['requested_version'], '2026.2')
+        self.assertEqual(row['version'], '2026.2.5')
+        self.assertEqual(row['matching_source_versions'], ['2026.2.5'])
+        unrelated = extract(html, 'https://help.tableau.com/releases/2026.2.5',
+                            'Tableau', '2026.2.6', date(2026, 12, 15))[0]
+        self.assertEqual(unrelated['release_relevance'], 'unconfirmed')
+        self.assertIsNone(unrelated['version'])
+
 if __name__ == '__main__':
     unittest.main()
