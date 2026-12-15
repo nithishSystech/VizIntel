@@ -87,7 +87,8 @@ def parse_page(html, url, families):
     title = soup.title.get_text(' ', strip=True) if soup.title else url
     for tag in soup.select('script, style, nav, footer, header, noscript'):
         tag.decompose()
-    main = soup.find('main') or soup.find('article') or soup.body or soup
+    known_issues = urlsplit(url).hostname == 'help.salesforce.com' and urlsplit(url).path.rstrip('/') == '/s/issues'
+    main = (soup.body or soup) if known_issues else (soup.find('main') or soup.find('article') or soup.body or soup)
     text = main.get_text(' ', strip=True)
     # Capture explicit machine-readable update dates only; retrieval is separate.
     updated = None
@@ -101,20 +102,19 @@ def parse_page(html, url, families):
     records = []
     # A table row preserves a release issue's own context. For non-table content,
     # paragraphs/list items become evidence candidates, never inferred defects.
-    known_issues = urlsplit(url).hostname == 'help.salesforce.com' and urlsplit(url).path.rstrip('/') == '/s/issues'
     nodes = list(main.select('tr')) + list(main.select('p, li'))
     if known_issues:
-        nodes += [a.parent for a in main.select('a[href]')
+        nodes = [a for a in main.select('a[href]')
                   if re.search(r'/s/issue(?:\?|/|$)', urljoin(url, a['href']))]
     seen = set()
     for node in nodes:
-        if node.name != 'tr' and (node.find_parent('tr') or node.find_parent('li')):
+        if not known_issues and node.name != 'tr' and (node.find_parent('tr') or node.find_parent('li')):
             continue
         excerpt = node.get_text(' ', strip=True)
         if len(excerpt) < 30 or excerpt in seen:
             continue
         if known_issues:
-            detail_links = [a for a in node.select('a[href]')
+            detail_links = [a for a in ([node] if node.name == 'a' else node.select('a[href]'))
                             if re.search(r'/s/issue(?:\?|/|$)', urljoin(url, a['href']))]
             if not detail_links and not re.search(r'\bW-\d{5,}\b', excerpt):
                 continue
@@ -133,14 +133,14 @@ def parse_page(html, url, families):
         product = next((p for p in ['Server', 'Desktop', 'Cloud', 'Prep']
                         if re.search(r'\b' + p + r'\b', title + ' ' + url, re.I)), 'Unknown')
         issue_ids = ISSUE.findall(excerpt) if node.name == 'tr' else re.findall(r'\bW-\d{5,}\b', excerpt)
-        evidence_urls = sorted({canonical(urljoin(url, a['href'])) for a in node.select('a[href]')
+        evidence_urls = sorted({canonical(urljoin(url, a['href'])) for a in ([node] if node.name == 'a' else node.select('a[href]'))
                                 if urlsplit(urljoin(url, a['href'])).scheme == 'https'})
         records.append(dict(
             record_id=hashlib.sha256((url + '\n' + excerpt).encode()).hexdigest()[:20],
             product=product, release_families=sorted(set('.'.join(v.split('.')[:2]) for v in matched)),
             mentioned_versions=versions, page_versions=page_versions,
             affected_versions=[], fixed_versions=page_versions if fixed_section and '/support/releases/' in url else [],
-            external_issue_ids=issue_ids, title=title, section=section,
+            external_issue_ids=issue_ids, title=excerpt if known_issues else title, section=section,
             evidence_excerpt=excerpt, source_urls=[url], linked_urls=evidence_urls,
             evidence_classification='official_release_entry' if fixed_section and '/support/releases/' in url else 'unverified_candidate',
             resolution_status='fixed_in_release' if fixed_section and '/support/releases/' in url else 'unknown',
@@ -248,7 +248,11 @@ class Collector:
                 try:
                     page.wait_for_function(r"""() => {
                         if (location.pathname.replace(/\/$/, '') === '/s/issues') {
-                            return !!document.querySelector('a[href*="/s/issue?"], a[href*="/s/issue/"]');
+                            const hasResults = root => {
+                                if (root.querySelector('a[href*="/s/issue?"], a[href*="/s/issue/"]')) return true;
+                                return [...root.querySelectorAll('*')].some(el => el.shadowRoot && hasResults(el.shadowRoot));
+                            };
+                            return hasResults(document);
                         }
                         const nodes = [...document.querySelectorAll('main, article, [role=main]')];
                         const text = nodes.map(n => n.innerText || '').join(' ');
@@ -260,6 +264,18 @@ class Collector:
                         raise
                     ready = False
                 html, final = page.content(), canonical(page.url)
+                if urlsplit(final).path.rstrip('/') == '/s/issues':
+                    # Playwright pierces open shadow roots; serialized HTML does not.
+                    result_links = page.locator('a[href*="/s/issue?"], a[href*="/s/issue/"]').evaluate_all(
+                        '(nodes) => nodes.map(a => ({href: a.href, text: a.innerText || a.textContent || ""}))')
+                    rendered = BeautifulSoup(html, 'html.parser')
+                    container = rendered.new_tag('section')
+                    for link in result_links:
+                        a = rendered.new_tag('a', href=link['href'])
+                        a.string = link['text']
+                        container.append(a)
+                    (rendered.body or rendered).append(container)
+                    html = str(rendered)
                 rendered_text = page.locator('body').inner_text(timeout=5000)
                 self.last_diagnostics = dict(render_ready=ready, page_title=page.title(),
                     visible_characters=len(rendered_text), blocked_requests=blocked[:100],
@@ -361,7 +377,7 @@ def main():
                 for record in findings:
                     records[record['record_id']] = record
                 if depth < args.depth:
-                    for link in links:
+                    for link in sorted(links, key=lambda value: (0 if re.search(r'/s/issue(?:\?|/)', value) else 1, value)):
                         if re.search(r'/support/releases|/s/issue|/s/article|/questions/|/question/|/incidents/', link, re.I):
                             queue.append((link, depth + 1))
             except Exception as exc:
