@@ -13,7 +13,7 @@ from bs4 import BeautifulSoup
 import requests
 
 from .verification import match_official_evidence
-from .releases import extract_release_records, release_targets
+from .releases import extract_release_records, release_indexes, discover_release_links
 from .scraper import Collector, SEEDS, HOSTS, VERSION, canonical, export, now, redact_text
 
 CATEGORIES = {
@@ -193,7 +193,13 @@ def write_reports(output, records, inventory, coverage, target):
     eligible = [r for r in records if r['release_relevance'] == 'explicit']
     sections = list(CATEGORIES)
     missing = [c for c in sections if not any(c in r['categories'] for r in eligible)]
-    summary = dict(target=target, generated_at=now(), total_candidates=len(records),
+    catalog = list({(r['product'], r['version'], r['url']): r for r in coverage.get('release_catalog', [])}.values())
+    requested = target['version']
+    matches = [r for r in catalog if r['version'] == requested or r['version'].startswith(requested + '.')]
+    discovery_status = 'discovered' if matches else 'not_observed_in_visited_pages' if catalog else 'unable_to_verify'
+    summary = dict(target=target, version_discovery=dict(status=discovery_status,
+        matched_releases=matches, observed_versions=sorted({r['version'] for r in catalog}, reverse=True),
+        note='Absence from a bounded or failed crawl is not proof that a release does not exist.'), generated_at=now(), total_candidates=len(records),
         release_related_candidates=len(eligible), missing_categories=missing,
         verified_claims=sum(r['verification_status'] == 'Verified' for r in eligible),
         unresolved_claims=sum(r['verification_status'] != 'Verified' for r in records),
@@ -205,7 +211,7 @@ def write_reports(output, records, inventory, coverage, target):
     lines = [f"# {target['product']} {target['version']} release research", '', '## Executive summary', '',
         f"Research cutoff: {target['cutoff']}. Extracted {len(records)} candidates; {len(eligible)} explicitly mention the requested release.",
         '', 'Unknown fields remain empty. Verified means the literal claim is supported by an official passage, not independent testing or a guarantee of complete coverage.',
-        '', '## Release overview', '', 'Release dates, editions and build numbers require explicit evidence; no defaults are inferred.']
+        '', '## Release overview', '', 'Version discovery: ' + discovery_status + '. Only original source links count as discovered releases.', '', 'Release dates, editions and build numbers require explicit evidence; no defaults are inferred.']
     for category in sections:
         lines += ['', '## ' + category, '']
         selected = [r for r in eligible if category in r['categories']]
@@ -256,12 +262,13 @@ def main(argv=None):
     if args.max_pages < 1 or args.depth < 0 or args.timeout < 1:
         parser.error('Invalid crawl bounds')
     plan = queries(args.product, args.version)
-    coverage = dict(queries=plan, discovery=[], scope='Official public sources; community collection is best effort. No private access.', cutoff_policy='Current pages are not historical snapshots; post-cutoff claims require review.')
+    coverage = dict(queries=plan, discovery=[], release_catalog=[], scope='Official public sources; community collection is best effort. No private access.', cutoff_policy='Current pages are not historical snapshots; post-cutoff claims require review.')
     records, inventory = [], []
     args.output.mkdir(parents=True, exist_ok=True)
     if args.fixtures:
         for fixture in json.loads(args.fixtures.read_text(encoding='utf-8'))[:args.max_pages]:
             html = (args.fixtures.parent / fixture['html_file']).read_text(encoding='utf-8')
+            coverage['release_catalog'].extend(discover_release_links(html, fixture['url']))
             found = extract(html, fixture['url'], args.product, args.version, args.cutoff)
             records.extend(found)
             inventory.append(dict(url=fixture['url'], status='offline_fixture', record_count=len(found), error=None))
@@ -272,7 +279,7 @@ def main(argv=None):
         if args.search == 'brave':
             found, coverage['discovery'] = discover_brave(plan)
             seeds.extend(found)
-        queue = deque((canonical(u), 0) for u in (seeds or release_targets(args.version) + SEEDS + EXTRA_SEEDS))
+        queue = deque((canonical(u), 0) for u in (seeds or list(dict.fromkeys(release_indexes() + SEEDS + EXTRA_SEEDS))))
         collector = Collector(timeout=args.timeout, browser=args.playwright,
                               diagnostics=args.output / 'diagnostics' if args.diagnostics else None)
         visited = set()
@@ -285,6 +292,9 @@ def main(argv=None):
                 entry = dict(url=url, status='failed', record_count=0, error=None)
                 try:
                     final, html = collector.fetch(url)
+                    discovered = discover_release_links(html, final)
+                    coverage['release_catalog'].extend(discovered)
+                    requested_links = {r['url'] for r in discover_release_links(html, final, args.version)}
                     found = extract(html, final, args.product, args.version, args.cutoff)
                     records.extend(found)
                     entry.update(status='collected' if found else 'no_matching_evidence', record_count=len(found), final_url=final)
@@ -296,7 +306,7 @@ def main(argv=None):
                         for a in anchors:
                             link = canonical(urljoin(final, a['href']))
                             if urlsplit(link).hostname in HOSTS and re.search(r'release|whatsnew|issue|support|upgrade|requirement|compatib|security|api|lifecycle', link, re.I):
-                                if args.version in link:
+                                if link in requested_links:
                                     queue.appendleft((link, depth + 1))
                                 else:
                                     queue.append((link, depth + 1))
@@ -304,7 +314,7 @@ def main(argv=None):
                     entry['error'] = redact_text(str(exc))
                 entry['diagnostics'] = collector.last_diagnostics
                 inventory.append(entry)
-                print(f"{entry['status']}: {url} ({entry['record_count']} candidates)", flush=True)
+                print(f"{entry['status']}: {url} ({entry['record_count']} candidates)" + (f" — {entry['error']}" if entry['error'] else ""), flush=True)
         finally:
             collector.close()
         for url in sorted({u for u, _ in queue} - visited):
