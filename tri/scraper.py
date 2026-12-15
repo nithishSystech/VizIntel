@@ -115,10 +115,12 @@ def parse_page(html, url, families):
 
 
 class Collector:
-    def __init__(self, delay=1.0, timeout=30, browser=False):
+    def __init__(self, delay=1.0, timeout=30, browser=False, diagnostics=None):
         self.delay, self.timeout, self.browser = delay, timeout, browser
         self.session = requests.Session()
         self.session.headers['User-Agent'] = AGENT
+        self.diagnostics = Path(diagnostics) if diagnostics else None
+        self.last_diagnostics = {}
         self.robots = {}
         self.last_request = 0
         self.pw = self.context = self.browser_process = None
@@ -174,6 +176,7 @@ class Collector:
         return self.robots[origin].can_fetch(AGENT, url)
 
     def fetch(self, url):
+        self.last_diagnostics = {}
         if not self.allowed(url):
             raise RuntimeError('Disallowed by robots.txt')
         final, html = self.get(url)
@@ -186,21 +189,62 @@ class Collector:
                 self.browser_process = self.pw.chromium.launch(headless=True)
                 self.context = self.browser_process.new_context(user_agent=AGENT, service_workers='block', accept_downloads=False)
             page = self.context.new_page()
+            blocked, failed = [], []
+            page.on("requestfailed", lambda request: failed.append(dict(url=request.url, error=request.failure)))
             def route_request(route):
                 try:
                     safe_url(route.request.url)
                     if not self.allowed(route.request.url):
                         raise ValueError('robots denied')
                     route.continue_()
-                except Exception:
+                except Exception as exc:
+                    blocked.append(dict(url=route.request.url, reason=str(exc)))
                     route.abort()
             page.route('**/*', route_request)
             try:
                 response = page.goto(final, wait_until='domcontentloaded', timeout=self.timeout * 1000)
                 if response and response.status >= 400:
                     raise RuntimeError(f'Browser HTTP {response.status}')
-                page.wait_for_timeout(1500)
+                # Poll the rendered DOM, before extraction. Do not assume
+                # DOMContentLoaded means a Salesforce Lightning app has loaded.
+                ready = True
+                try:
+                    page.wait_for_function("""() => {
+                        const nodes = [...document.querySelectorAll('main, article, [role=main]')];
+                        const text = nodes.map(n => n.innerText || '').join(' ');
+                        return text.trim().length >= 300;
+                    }""", timeout=self.timeout * 1000)
+                except Exception as exc:
+                    from playwright.sync_api import TimeoutError as PlaywrightTimeout
+                    if not isinstance(exc, PlaywrightTimeout):
+                        raise
+                    ready = False
                 html, final = page.content(), canonical(page.url)
+                rendered_text = page.locator('body').inner_text(timeout=5000)
+                self.last_diagnostics = dict(render_ready=ready, page_title=page.title(),
+                    visible_characters=len(rendered_text), blocked_requests=blocked[:100],
+                    failed_requests=failed[:100])
+                if self.diagnostics:
+                    self.diagnostics.mkdir(parents=True, exist_ok=True)
+                    prefix = self.diagnostics / hashlib.sha256(url.encode()).hexdigest()[:16]
+                    prefix.with_suffix('.html').write_text(html, encoding='utf-8')
+                    prefix.with_suffix('.txt').write_text(rendered_text, encoding='utf-8')
+                    prefix.with_suffix('.json').write_text(json.dumps(self.last_diagnostics, indent=2), encoding='utf-8')
+                    page.screenshot(path=str(prefix.with_suffix('.png')), full_page=True)
+                    self.last_diagnostics['artifact_prefix'] = str(prefix)
+                # BeautifulSoup cannot inspect shadow DOM. Retain rendered text as
+                # unverified evidence only when serialized HTML has no usable text.
+                _, parsed_text, _, _ = parse_page(html, final, [])
+                if len(parsed_text) < 150 and len(rendered_text) >= 150:
+                    fallback = BeautifulSoup(html, 'html.parser')
+                    article = fallback.new_tag('article')
+                    for line in rendered_text.splitlines():
+                        para = fallback.new_tag('p')
+                        para.string = line
+                        article.append(para)
+                    target = fallback.find('main') or fallback.find('article') or fallback.body or fallback
+                    target.append(article)
+                    html = str(fallback)
             finally:
                 page.close()
         visible = BeautifulSoup(html, 'html.parser').get_text(' ', strip=True)
@@ -251,6 +295,7 @@ def main():
     parser.add_argument('--delay', type=float, default=1.5)
     parser.add_argument('--timeout', type=int, default=30)
     parser.add_argument('--playwright', action='store_true', help='Render using optional Chromium dependency')
+    parser.add_argument('--diagnostics', action='store_true', help='Save rendered HTML, text, screenshot and request failures under output/diagnostics')
     parser.add_argument('--output', type=Path, default=Path('reports'))
     args = parser.parse_args()
     if args.max_pages < 1 or args.depth < 0 or args.delay < 0.5 or args.timeout < 1:
@@ -259,20 +304,20 @@ def main():
         parser.error('Families must use YYYY.N format')
     queue = deque((canonical(u), 0) for u in (args.url or SEEDS))
     visited, records, coverage = set(), {}, []
-    collector = Collector(args.delay, args.timeout, args.playwright)
+    collector = Collector(args.delay, args.timeout, args.playwright, args.output / 'diagnostics' if args.diagnostics else None)
     try:
         while queue and len(visited) < args.max_pages:
             url, depth = queue.popleft()
             if url in visited:
                 continue
             visited.add(url)
-            row = dict(url=url, final_url=None, status='failed', record_count=0, retrieved_at=now(), error=None)
+            row = dict(url=url, final_url=None, status='failed', record_count=0, retrieved_at=now(), error=None, diagnostics={})
             try:
                 final, html = collector.fetch(url)
                 title, text, links, findings = parse_page(html, final, args.family)
                 row.update(final_url=final, status='collected' if findings else 'no_matching_evidence', record_count=len(findings))
-                if len(text) < 150:
-                    row.update(status='incomplete_or_javascript_shell', error='Insufficient visible content; try --playwright or review manually')
+                if len(text) < 150 or (args.playwright and not findings and collector.last_diagnostics.get('render_ready') is False):
+                    row.update(status='incomplete_or_javascript_shell', error='Insufficient content after rendering; inspect diagnostics for blocked assets, load errors or access barriers' if args.playwright else 'Insufficient visible content; try --playwright --diagnostics')
                 for record in findings:
                     records[record['record_id']] = record
                 if depth < args.depth:
@@ -281,6 +326,7 @@ def main():
                             queue.append((link, depth + 1))
             except Exception as exc:
                 row['error'] = f'{type(exc).__name__}: {exc}'
+            row['diagnostics'] = collector.last_diagnostics
             coverage.append(row)
             print(f"{row['status']}: {url} ({row['record_count']} records)", flush=True)
     finally:
