@@ -217,7 +217,8 @@ class SummaryJobs:
                 return existing
             if self.active:
                 raise RuntimeError('An AI summary is already running.')
-            initial=dict(status='running',run_id=identifier,fingerprint=fingerprint,error=None)
+            initial=dict(status='running',run_id=identifier,fingerprint=fingerprint,error=None,
+                         source_count_used=len(sources),started_at=datetime.now(timezone.utc).isoformat())
             self.active=identifier
             try:
                 self.save(folder/'ai-summary-state.json',initial)
@@ -237,6 +238,7 @@ class SummaryJobs:
             state.update(status='failed',error=str(exc)[:400] if isinstance(exc,SummaryError) else
                 'Foundry request failed. Check Azure sign-in, project access, agent identifier and network access.')
         finally:
+            state['finished_at']=datetime.now(timezone.utc).isoformat()
             try:
                 self.save(folder/'ai-summary-state.json',state)
             finally:
