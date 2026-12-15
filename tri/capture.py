@@ -1,9 +1,10 @@
 """Phase-one page capture. Preserves source structure without feature classification."""
 import hashlib
 import re
-from urllib.parse import urljoin, urlsplit
+from urllib.parse import urljoin, urlsplit, parse_qs
 from bs4 import BeautifulSoup
 from .scraper import VERSION, now, redact_text
+from .releases import version_matches
 
 
 def capture_page(html, url, requested_version):
@@ -56,11 +57,27 @@ def capture_page(html, url, requested_version):
         links.append(dict(title=anchor.get_text(' ', strip=True) or href, url=href))
         if len(links) >= 150:
             break
-    text = ' '.join([title] + [s['heading'] + ' ' + ' '.join(s['paragraphs']) for s in sections])
+    text = ' '.join([title, full_text] + [link['title'] for link in links] + [s['heading'] + ' ' + ' '.join(s['paragraphs']) for s in sections])
+    items = []
+    if urlsplit(url).hostname == 'help.salesforce.com' and urlsplit(url).path.rstrip('/') == '/s/issues':
+        seen_issues = set()
+        for link in links:
+            parsed = urlsplit(link['url'])
+            if parsed.hostname != 'help.salesforce.com' or parsed.path.rstrip('/') != '/s/issue':
+                continue
+            issue_id = parse_qs(parsed.query).get('id', [''])[0]
+            if not issue_id or issue_id in seen_issues:
+                continue
+            seen_issues.add(issue_id)
+            versions = sorted(set(VERSION.findall(link['title'])))
+            items.append(dict(title=link['title'], source_url=link['url'], external_issue_id=issue_id,
+                mentioned_versions=versions, listing_source=url, source_type='Official issue listing',
+                version_scope='explicit_mention' if any(version_matches(v, requested_version) for v in versions) else 'needs_review',
+                description=None, interpretation_status='source_listing_only'))
     return dict(page_id=hashlib.sha256(url.encode()).hexdigest()[:16], source_url=url,
         title=redact_text(title), requested_version=requested_version, source_text=full_text,
         observed_versions=sorted(set(VERSION.findall(text))),
-        retrieved_at=now(), sections=sections, links=links,
+        retrieved_at=now(), sections=sections, links=links, items=items,
         content_characters=len(full_text),
         truncated=truncated or full_text_truncated, interpretation_status='collected_content_only',
         note='Source text is displayed as collected. Version mentions do not establish product applicability, verification or resolution.')
