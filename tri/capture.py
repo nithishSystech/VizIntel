@@ -64,3 +64,21 @@ def capture_page(html, url, requested_version):
         content_characters=len(full_text),
         truncated=truncated or full_text_truncated, interpretation_status='collected_content_only',
         note='Source text is displayed as collected. Version mentions do not establish product applicability, verification or resolution.')
+
+
+def save_snapshot(output, pages, sources, requested_version, max_pages, elapsed_seconds):
+    """Atomic per-file checkpoints let the UI read the first captured page early."""
+    import json
+    from pathlib import Path
+    output = Path(output)
+    output.mkdir(parents=True, exist_ok=True)
+    progress = dict(status='collecting', requested_version=requested_version,
+                    processed_pages=sum(s.get('status') != 'not_visited_page_limit' for s in sources),
+                    captured_pages=len(pages), max_pages=max_pages,
+                    source_failures=sum(s.get('status') == 'failed' for s in sources),
+                    elapsed_seconds=round(elapsed_seconds, 1), updated_at=now())
+    for name, value in [('pages.json', pages), ('sources.json', sources), ('progress.json', progress)]:
+        path = output / name
+        temporary = path.with_suffix('.tmp')
+        temporary.write_text(json.dumps(value, indent=2), encoding='utf-8')
+        temporary.replace(path)
