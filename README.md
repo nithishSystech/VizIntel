@@ -123,3 +123,29 @@ docker run --rm --init --shm-size=1g --memory=4g --cpus=2 -v "$PWD/research-repo
 ```
 
 Ensure the mounted output directory is writable by the image's `pwuser`. The image pins Playwright and Chromium together, runs as non-root and uses headless mode. No GUI or hardcoded Windows path is required. Set `BRAVE_SEARCH_API_KEY` with your scheduler's secret mechanism and pass it as an environment binding when using Brave. Use a scheduled container/job for recurring research and retain logs and outputs per run. Exit code 2 indicates no release-related candidates. Deployment sizing is provisional; enforce limits, restrict network egress and validate website access on the actual server. The Docker image must be built and smoke-tested in your deployment environment before production use.
+
+## React report viewer
+
+Install Node.js 22 LTS or newer, then run these from the project root in VS Code PowerShell:
+
+```powershell
+git pull origin work
+npm --prefix frontend install
+npm --prefix frontend run build
+python -m tri.web --reports .\tableau-results --port 3000
+```
+
+Open **http://localhost:3000**. Keep the terminal running. If your report folder is `research-reports`, replace `tableau-results` in the command with that folder name. The UI loads the existing JSON/Markdown files; **Refresh** reads the latest completed output. It does not run research jobs or edit reports. Findings support text search, category/status filters, evidence detail panels and JSON export. Sources & coverage shows incomplete/failed collection and missing categories. Report and checklist tabs show the original Markdown as plain text with download buttons. Verified counts use only explicit `Verified` labels; candidate counts are never presented as confirmed defects.
+
+Alternatively use **Import reports** to select `research.json` (or legacy `issues.json`) alongside `sources.json`, `coverage-summary.json`, `coverage.json`, `report.md` and `upgrade-checklist.md`. Files stay in the browser tab and are not uploaded. This works on a statically hosted build with no Python server. Importing a new batch replaces the previous run. Empty datasets and errors are shown explicitly; no synthetic/demo data is mixed into real results.
+
+The report server defaults to localhost and serves only an allowlist of report filenames and built frontend assets. No directory listing, arbitrary file access or research execution API is exposed. Bind to another host only behind your deployment's authentication and access controls; reports may contain confidential data. This lightweight server is for local viewing and controlled deployments, not a public authenticated application.
+
+For UI development: `npm --prefix frontend run dev` (static file import mode). For a deployable viewer container:
+
+```sh
+docker build -f Dockerfile.ui -t vizintel-ui .
+docker run --rm -p 127.0.0.1:3000:3000 -v "$PWD/tableau-results:/reports:ro" vizintel-ui
+```
+
+The viewer container runs as a non-root user and reads reports from a read-only mount. Existing worker Dockerfile remains the research execution image. Put public hosting behind HTTPS/authentication using your organization's platform; no login system is bundled.
