@@ -11,3 +11,5 @@
 !frontend/src/
 !frontend/src/*
 !Dockerfile.ui
+
+!frontend/vite.config.js
