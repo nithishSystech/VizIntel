@@ -216,3 +216,21 @@ docker compose up --build
 ```
 
 This exposes React on **localhost:5173** and the API on **localhost:8004**. Nginx forwards `/api` to the independent `api` service, keeping browser requests on one origin. The named `reports` volume persists generated runs; `docker compose down` preserves it, whereas adding `-v` deletes it. Each image can be deployed independently with the proxy upstream adjusted for your server. Compose does not supply authentication/HTTPS; configure those on your deployment platform before remote access. The older combined `python -m tri.web` launch mode remains available for existing installations.
+
+
+## Community reports and matching official Tableau evidence
+
+The UI includes a **User-reported issues** view, match-state filters and a comparison panel showing the community passage next to the collected official issue/release-note passage. These are separate from the generic claim-level Verified label.
+
+New research runs save `issue_origin` and `tableau_confirmation` on each record:
+
+- `official_match`: an exact issue identifier (W-ID or official Salesforce issue permalink) connects collected community and official evidence, with agreeing named Tableau product and explicit release scope.
+- `scope_review`: an official issue identifier matches, but product/version association is incomplete or differs.
+- `no_match`: no matching official evidence was found in the collected dataset. This is not evidence that a defect does not exist.
+- `not_applicable`: the record is not a user-reported issue.
+
+Only collected official Salesforce issue-detail pages and Tableau release notes qualify as matching official evidence, and they must explicitly carry Tableau context. Community pages on an official domain cannot confirm themselves. Similar wording alone is never matched. Exact shared IDs, original URLs and source passages remain visible. Matching does not prove reproduction, an affected patch or a fix, and nothing is submitted to Tableau for certification.
+
+Community collection is still best effort and access-dependent. Missing or private discussions will not appear. Older report files lack the new classification; **start a new research run** to populate matches. The UI does not invent examples when none are collected.
+
+Regression tests: `python -m unittest discover -s tests -v`. The tests in `tests/test_verification.py` cover exact IDs, official permalinks, product conflicts, version uncertainty, non-defect discussions and false confirmation from community hosts. This enhancement was prepared through GitHub while the Cloud execution environment was unavailable; these new tests and the frontend build still need to run before deployment.
