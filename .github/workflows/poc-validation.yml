@@ -41,7 +41,18 @@ jobs:
       - name: Public source collection smoke test
         continue-on-error: true
         run: |
-          python -m tri research --version 2026.2 --phase collect --playwright --diagnostics --max-pages 3 --depth 1 --timeout 12 --output smoke-results 2>&1 | tee collection.log
+          python -m tri research --version 2026.2 --phase collect --playwright --diagnostics --max-pages 5 --depth 1 --timeout 12 --output smoke-results 2>&1 | tee collection.log
+      - name: Summarize actual collected sources
+        if: always()
+        run: |
+          python - <<'PY'
+          import json
+          from pathlib import Path
+          p=Path('smoke-results/pages.json')
+          if p.exists():
+              for page in json.loads(p.read_text()):
+                  print(json.dumps(dict(title=page['title'],url=page['source_url'],observed_versions=page.get('observed_versions',[]),characters=page['content_characters']),ensure_ascii=False))
+          PY
       - name: Upload diagnostic reports
         if: always()
         uses: actions/upload-artifact@v4
