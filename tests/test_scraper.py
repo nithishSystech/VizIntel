@@ -2,7 +2,7 @@ import json
 from pathlib import Path
 import tempfile
 import unittest
-from unittest.mock import patch
+from unittest.mock import MagicMock, patch
 
 from openpyxl import load_workbook
 from tri.scraper import Collector, canonical, export, parse_page, safe_url
@@ -45,6 +45,35 @@ class ScraperTests(unittest.TestCase):
         with patch('socket.getaddrinfo', return_value=[(2, 1, 6, '', ('127.0.0.1', 443))]):
             with self.assertRaises(ValueError):
                 safe_url('https://www.tableau.com/')
+
+    def test_browser_waits_and_records_blocked_assets(self):
+        collector = Collector(browser=True)
+        collector.pw = MagicMock()
+        collector.context = MagicMock()
+        page = collector.context.new_page.return_value
+        page.goto.return_value.status = 200
+        page.url = 'https://help.salesforce.com/s/issues'
+        page.title.return_value = 'Known Issues'
+        page.content.return_value = '<title>Known Issues</title><main></main>'
+        page.locator.return_value.inner_text.return_value = 'Still loading'
+        route = MagicMock()
+        route.request.url = 'https://unapproved.example/script.js'
+        def navigate(*args, **kwargs):
+            with patch('tri.scraper.safe_url', side_effect=ValueError('outside allowlist')):
+                page.route.call_args.args[1](route)
+            response = MagicMock()
+            response.status = 200
+            return response
+        page.goto.side_effect = navigate
+        with patch.object(collector, 'allowed', return_value=True), patch.object(collector, 'get', return_value=(page.url, '<html></html>')):
+            collector.fetch(page.url)
+        page.wait_for_function.assert_called_once()
+        page.close.assert_called_once()
+        self.assertEqual(collector.last_diagnostics['visible_characters'], 13)
+        route.abort.assert_called_once()
+        route.continue_.assert_not_called()
+        self.assertEqual(collector.last_diagnostics['blocked_requests'][0]['reason'], 'outside allowlist')
+        collector.close()
 
     def test_robots_denial(self):
         collector = Collector()
