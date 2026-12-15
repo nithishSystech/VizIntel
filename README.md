@@ -177,4 +177,42 @@ Statuses: `queued`, `running`, `completed`, `no_evidence`, `failed`, `interrupte
 
 The worker uses the active Python interpreter with an argument list and no shell. Version input is strictly validated. The backend keeps Playwright work outside HTTP request threads so status requests stay responsive. This is a local/single-process job service, not a durable multi-worker queue. Protect the backend with platform authentication before remote deployment. The UI Dockerfile now includes Python research dependencies and Chromium; `/reports` must be writable by `pwuser` for job output. Container build validation remains subject to registry availability.
 
-Development: run the Python server on port 3000 and `npm --prefix frontend run dev` in a second terminal. Vite proxies `/api` to port 3000. Static assets must have been built once before starting the Python server.
+For separate development processes, use the standalone API instructions below. Vite proxies `/api` to port 8004; no frontend build is needed to start the API.
+
+
+## Separate backend and frontend (recommended)
+
+The Python backend and React frontend now run independently. **Separating them does not remove the need for Node.js to run/build React.** If Windows denies `node.exe`, you can still run the API now; the frontend needs an approved Node installation or a separate Docker/server build.
+
+**Terminal 1 — Python API**, from the project root with your virtual environment active:
+
+```powershell
+git pull origin work
+python -m tri.api --reports .\tableau-results
+```
+
+API: **http://localhost:8004/api/health**. It does not require `frontend/dist`, npm or Node. Research jobs still require the Python dependencies and Playwright/Chromium installation documented above. Optional source configuration: `--source-url-file .\source-urls.txt`.
+
+**Terminal 2 — React frontend**, from the same project root, once Node is working:
+
+```powershell
+npm --prefix frontend install
+npm --prefix frontend run dev
+```
+
+UI: **http://localhost:5173**. Enter a version and click **Start research**. React calls `/api`; the Vite development proxy forwards requests to Python on port 8004. Keep both terminals running. No `npm run build` is required for this development setup. To change the API port, start Python with `--port` and set `$env:VIZINTEL_API_TARGET = "http://127.0.0.1:YOUR_PORT"` before starting Vite. This environment variable is a server-side proxy target, not a browser secret or build-time setting.
+
+You can test research without React in another PowerShell terminal:
+
+```powershell
+$job = Invoke-RestMethod -Method Post -Uri "http://localhost:8004/api/research" -ContentType "application/json" -Body '{"version":"2026.3"}'
+Invoke-RestMethod -Uri "http://localhost:8004/api/research/$($job.id)"
+```
+
+Separate deployment images are `Dockerfile.api` (Python/Chromium only) and `Dockerfile.frontend` (React build and Nginx). With Docker installed and permitted:
+
+```sh
+docker compose up --build
+```
+
+This exposes React on **localhost:5173** and the API on **localhost:8004**. Nginx forwards `/api` to the independent `api` service, keeping browser requests on one origin. The named `reports` volume persists generated runs; `docker compose down` preserves it, whereas adding `-v` deletes it. Each image can be deployed independently with the proxy upstream adjusted for your server. Compose does not supply authentication/HTTPS; configure those on your deployment platform before remote access. The older combined `python -m tri.web` launch mode remains available for existing installations.
