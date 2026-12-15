@@ -263,3 +263,26 @@ The same numeric-boundary matcher is now used for release-link discovery, metada
 Claim records retain `requested_version` separately from `matching_source_versions`. The primary `version` field is populated only when exactly one matching version is observed in the source context. A family request no longer relabels a `2026.2.5` passage as `2026.2`. Multiple source versions remain explicitly listed rather than arbitrarily choosing one. These associations do not imply affected/fixed versions; role-specific evidence is still required.
 
 Source-access failures remain independent from version matching. If a new run returns zero candidates, inspect the actual error text in its research log. These changes were prepared while the Cloud workspace was unavailable; the new version-boundary and attribution tests have not been executed here.
+
+
+## Phase 1: fetch web pages and show their structure
+
+The API now defaults to **collection mode**. Start it normally:
+
+```powershell
+python -m tri.api --reports .\tableau-results
+```
+
+Open React, enter a version and click **Fetch web information**. The default **Web content** view displays original page titles, section headings, text blocks, links, retrieval timestamps and versions literally mentioned in the page. It does not require a feature classification or verification match. The UI distinguishes collected pages from classified features. A page may cover multiple releases; selecting a version does not make every paragraph apply to it.
+
+Each run writes `pages.json`, available at `GET /api/research/<id>/reports/pages.json` and through file import. Collection succeeds when visible page content is captured, even if no claim records are extracted. An empty application shell does not count as content. Captures are bounded to 500 blocks / 200,000 text characters and 150 links per page; truncation is marked. Navigation, scripts and forms are omitted, and text is rendered without executing HTML.
+
+Standalone collection:
+
+```powershell
+python -m tri research --version 2026.2 --phase collect --playwright --output tableau-results
+```
+
+Later feature/issue analysis remains available with `--phase analyze` on either the research command or API startup. The standalone research CLI retains its prior analyze default for backward compatibility; the UI/API default is collect. Source access errors still stop collection and are displayed directly in Web content. These changes do not bypass 403 responses or authentication.
+
+The phase-one tests in `tests/test_capture.py` cover structured short text, navigation exclusion, empty shells and collection output without classified claims. They and the updated frontend build remain unexecuted here because the Cloud workspace is unavailable. After pulling, restart the API so its new collection default takes effect.
