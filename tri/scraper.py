@@ -32,6 +32,33 @@ HOSTS = {urlsplit(u).hostname for u in SEEDS}
 VERSION = re.compile(r'\b20\d{2}\.\d{1,2}(?:\.\d{1,3})?\b')
 ISSUE = re.compile(r'\b(?:W-\d{5,}|\d{6,9})\b')
 AGENT = 'VizIntelResearchBot/0.1'
+# Dependencies observed in the public Salesforce Known Issues page, not crawl targets.
+DEPENDENCIES = {
+    'a.sfdcstatic.com': '/digital/',
+    'c.salesforce.com': '/digital/',
+    'platform.cloud.coveo.com': '/rest/search/v2',
+}
+
+
+def diagnostic_url(url):
+    p = urlsplit(url)
+    return urlunsplit((p.scheme, p.netloc, p.path, '', ''))
+
+
+def redact_text(text):
+    text = re.sub(r'eyJ[A-Za-z0-9_-]+\.[A-Za-z0-9_-]+\.[A-Za-z0-9_-]+', '[REDACTED_TOKEN]', text)
+    return re.sub(r'(?i)((?:access_token|api_key|authorization|token)[=:\s\"\']+)[^&\s\"\'<>]+', r'\1[REDACTED]', text)
+
+
+def dependency_hosts(page_url, request_url, resource_type, method):
+    p = urlsplit(request_url)
+    prefix = DEPENDENCIES.get(p.hostname)
+    if (urlsplit(page_url).hostname == 'help.salesforce.com'
+            and resource_type != 'document' and method in ('GET', 'POST')
+            and prefix and p.path.startswith(prefix)):
+        return {p.hostname}
+    return set()
+
 
 
 def now():
@@ -43,9 +70,9 @@ def canonical(url):
     return urlunsplit((p.scheme.lower(), p.netloc.lower(), p.path or '/', p.query, ''))
 
 
-def safe_url(url):
+def safe_url(url, extra_hosts=()):
     p = urlsplit(url)
-    if p.scheme != 'https' or p.hostname not in HOSTS or p.username or p.password or p.port not in (None, 443):
+    if p.scheme != 'https' or p.hostname not in HOSTS | set(extra_hosts) or p.username or p.password or p.port not in (None, 443):
         raise ValueError('URL is outside the HTTPS source allowlist')
     addresses = socket.getaddrinfo(p.hostname, 443, type=socket.SOCK_STREAM)
     if not addresses or any(not ipaddress.ip_address(a[4][0]).is_global for a in addresses):
@@ -74,7 +101,11 @@ def parse_page(html, url, families):
     records = []
     # A table row preserves a release issue's own context. For non-table content,
     # paragraphs/list items become evidence candidates, never inferred defects.
+    known_issues = urlsplit(url).hostname == 'help.salesforce.com' and urlsplit(url).path.rstrip('/') == '/s/issues'
     nodes = list(main.select('tr')) + list(main.select('p, li'))
+    if known_issues:
+        nodes += [a.parent for a in main.select('a[href]')
+                  if re.search(r'/s/issue(?:\?|/|$)', urljoin(url, a['href']))]
     seen = set()
     for node in nodes:
         if node.name != 'tr' and (node.find_parent('tr') or node.find_parent('li')):
@@ -82,13 +113,18 @@ def parse_page(html, url, families):
         excerpt = node.get_text(' ', strip=True)
         if len(excerpt) < 30 or excerpt in seen:
             continue
+        if known_issues:
+            detail_links = [a for a in node.select('a[href]')
+                            if re.search(r'/s/issue(?:\?|/|$)', urljoin(url, a['href']))]
+            if not detail_links and not re.search(r'\bW-\d{5,}\b', excerpt):
+                continue
         versions = sorted(set(VERSION.findall(excerpt)))
         page_versions = sorted(set(VERSION.findall(title)))
         matched = sorted({v for v in versions + page_versions
                           if not families or any(v == f or v.startswith(f + '.') for f in families)})
         if families and not matched:
             continue
-        if not versions and not page_versions and not re.search(r'issue|error|workaround|incident|defect|resolved', excerpt, re.I):
+        if not known_issues and not versions and not page_versions and not re.search(r'issue|error|workaround|incident|defect|resolved', excerpt, re.I):
             continue
         seen.add(excerpt)
         heading = node.find_previous(['h1', 'h2', 'h3', 'h4'])
@@ -134,9 +170,9 @@ class Collector:
             self.pw.stop()
         self.session.close()
 
-    def get(self, url):
+    def get(self, url, extra_hosts=()):
         for _ in range(6):
-            safe_url(url)
+            safe_url(url, extra_hosts)
             time.sleep(max(0, self.delay - (time.monotonic() - self.last_request)))
             self.last_request = time.monotonic()
             response = self.session.get(url, timeout=self.timeout, allow_redirects=False, stream=True)
@@ -160,13 +196,13 @@ class Collector:
                 response.close()
         raise RuntimeError('Too many redirects')
 
-    def allowed(self, url):
+    def allowed(self, url, extra_hosts=()):
         p = urlsplit(url)
         origin = f'{p.scheme}://{p.netloc}'
         if origin not in self.robots:
             rp = RobotFileParser()
             try:
-                _, body = self.get(origin + '/robots.txt')
+                _, body = self.get(origin + '/robots.txt', extra_hosts)
                 rp.parse(body.splitlines())
             except requests.HTTPError as exc:
                 if exc.response.status_code != 404:
@@ -190,15 +226,16 @@ class Collector:
                 self.context = self.browser_process.new_context(user_agent=AGENT, service_workers='block', accept_downloads=False)
             page = self.context.new_page()
             blocked, failed = [], []
-            page.on("requestfailed", lambda request: failed.append(dict(url=request.url, error=request.failure)))
+            page.on("requestfailed", lambda request: failed.append(dict(url=diagnostic_url(request.url), error=redact_text(request.failure or "unknown"))))
             def route_request(route):
                 try:
-                    safe_url(route.request.url)
-                    if not self.allowed(route.request.url):
+                    extra = dependency_hosts(final, route.request.url, route.request.resource_type, route.request.method)
+                    safe_url(route.request.url, extra)
+                    if not self.allowed(route.request.url, extra):
                         raise ValueError('robots denied')
                     route.continue_()
                 except Exception as exc:
-                    blocked.append(dict(url=route.request.url, reason=str(exc)))
+                    blocked.append(dict(url=diagnostic_url(route.request.url), reason=redact_text(str(exc))))
                     route.abort()
             page.route('**/*', route_request)
             try:
@@ -209,7 +246,10 @@ class Collector:
                 # DOMContentLoaded means a Salesforce Lightning app has loaded.
                 ready = True
                 try:
-                    page.wait_for_function("""() => {
+                    page.wait_for_function(r"""() => {
+                        if (location.pathname.replace(/\/$/, '') === '/s/issues') {
+                            return !!document.querySelector('a[href*="/s/issue?"], a[href*="/s/issue/"]');
+                        }
                         const nodes = [...document.querySelectorAll('main, article, [role=main]')];
                         const text = nodes.map(n => n.innerText || '').join(' ');
                         return text.trim().length >= 300;
@@ -227,8 +267,8 @@ class Collector:
                 if self.diagnostics:
                     self.diagnostics.mkdir(parents=True, exist_ok=True)
                     prefix = self.diagnostics / hashlib.sha256(url.encode()).hexdigest()[:16]
-                    prefix.with_suffix('.html').write_text(html, encoding='utf-8')
-                    prefix.with_suffix('.txt').write_text(rendered_text, encoding='utf-8')
+                    prefix.with_suffix('.html').write_text(redact_text(html), encoding='utf-8')
+                    prefix.with_suffix('.txt').write_text(redact_text(rendered_text), encoding='utf-8')
                     prefix.with_suffix('.json').write_text(json.dumps(self.last_diagnostics, indent=2), encoding='utf-8')
                     page.screenshot(path=str(prefix.with_suffix('.png')), full_page=True)
                     self.last_diagnostics['artifact_prefix'] = str(prefix)
@@ -325,7 +365,7 @@ def main():
                         if re.search(r'/support/releases|/s/issue|/s/article|/questions/|/question/|/incidents/', link, re.I):
                             queue.append((link, depth + 1))
             except Exception as exc:
-                row['error'] = f'{type(exc).__name__}: {exc}'
+                row['error'] = redact_text(f'{type(exc).__name__}: {exc}')
             row['diagnostics'] = collector.last_diagnostics
             coverage.append(row)
             print(f"{row['status']}: {url} ({row['record_count']} records)", flush=True)
