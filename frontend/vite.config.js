@@ -1,2 +1,8 @@
 import {defineConfig} from 'vite';
-export default defineConfig({server:{proxy:{'/api':'http://127.0.0.1:3000'}}});
+
+// The browser calls /api on the React origin; Vite forwards it to Python.
+// Set VIZINTEL_API_TARGET to change the upstream without rebuilding React.
+export default defineConfig({server:{
+  host:'127.0.0.1', port:5173, strictPort:true,
+  proxy:{'/api':{target:process.env.VIZINTEL_API_TARGET||'http://127.0.0.1:8004',changeOrigin:false}},
+}});
