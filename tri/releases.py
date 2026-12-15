@@ -29,6 +29,16 @@ def parse_release_date(value):
     return None
 
 
+def version_matches(observed, requested):
+    """A two-part input selects a family; a three-part input selects one exact patch."""
+    if not re.fullmatch(r'20\d{2}\.\d{1,2}(?:\.\d+)?', str(observed)):
+        return False
+    if not re.fullmatch(r'20\d{2}\.\d{1,2}(?:\.\d+)?', str(requested)):
+        return False
+    observed_parts, requested_parts = observed.split('.'), requested.split('.')
+    return observed_parts[:2] == requested_parts if len(requested_parts) == 2 else observed_parts == requested_parts
+
+
 def release_indexes():
     return ['https://www.tableau.com/support/releases',
             'https://www.tableau.com/support/releases/server']
@@ -47,7 +57,7 @@ def discover_release_links(html, source_url, requested_version=None):
         if parsed.scheme != 'https' or parsed.hostname != 'www.tableau.com' or not match:
             continue
         version = match.group(2)
-        if requested_version and not (version == requested_version or version.startswith(requested_version + '.')):
+        if requested_version and not version_matches(version, requested_version):
             continue
         if url in seen:
             continue
@@ -98,7 +108,7 @@ def extract_release_records(html, source_url, product, requested_version, cutoff
     for release_url, excerpt, released in candidates:
         match = RELEASE_PATH.fullmatch(urlsplit(release_url).path)
         named_product, version = PRODUCT_PATHS[match.group(1)], match.group(2)
-        if not (version == requested_version or version.startswith(requested_version + '.')):
+        if not version_matches(version, requested_version):
             continue
         if product.lower() != 'tableau' and product.lower() != named_product.lower():
             continue
