@@ -5,7 +5,7 @@ import unittest
 from unittest.mock import MagicMock, patch
 
 from openpyxl import load_workbook
-from tri.scraper import Collector, canonical, export, parse_page, safe_url
+from tri.scraper import Collector, canonical, export, parse_page, safe_url, dependency_hosts, diagnostic_url, redact_text
 
 
 class ScraperTests(unittest.TestCase):
@@ -74,6 +74,29 @@ class ScraperTests(unittest.TestCase):
         route.continue_.assert_not_called()
         self.assertEqual(collector.last_diagnostics['blocked_requests'][0]['reason'], 'outside allowlist')
         collector.close()
+
+    def test_known_issues_navigation_is_not_an_issue(self):
+        html = """<title>Known Issues | Salesforce Help</title><main>
+        <p>Learn more about how to navigate the Known Issues site.</p>
+        <p>Get updates from the Known Issues team and connect with the Trailblazer Community.</p>
+        <p>Known Issues | Salesforce Help</p></main>"""
+        self.assertEqual(parse_page(html, 'https://help.salesforce.com/s/issues', [])[3], [])
+
+    def test_known_issue_detail_link_is_a_candidate(self):
+        html = '<main><p><a href="/s/issue?id=example">Unable to export a workbook with a published data source</a></p></main>'
+        rows = parse_page(html, 'https://help.salesforce.com/s/issues', [])[3]
+        self.assertEqual(len(rows), 1)
+        self.assertEqual(rows[0]['linked_urls'], ['https://help.salesforce.com/s/issue?id=example'])
+
+    def test_search_dependencies_are_scoped(self):
+        page = 'https://help.salesforce.com/s/issues'
+        search = 'https://platform.cloud.coveo.com/rest/search/v2?access_token=secret'
+        self.assertEqual(dependency_hosts(page, search, 'fetch', 'POST'), {'platform.cloud.coveo.com'})
+        self.assertEqual(dependency_hosts(page, search, 'document', 'GET'), set())
+        self.assertEqual(dependency_hosts('https://www.tableau.com/', search, 'fetch', 'POST'), set())
+        self.assertEqual(dependency_hosts(page, 'https://platform.cloud.coveo.com/admin', 'fetch', 'GET'), set())
+        self.assertEqual(diagnostic_url(search), 'https://platform.cloud.coveo.com/rest/search/v2')
+        self.assertNotIn('secret', redact_text('access_token=secret&x=1'))
 
     def test_robots_denial(self):
         collector = Collector()
