@@ -13,3 +13,6 @@
 !Dockerfile.ui
 
 !frontend/vite.config.js
+!Dockerfile.api
+!Dockerfile.frontend
+!frontend/nginx.conf
