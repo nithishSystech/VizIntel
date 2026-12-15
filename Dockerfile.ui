@@ -6,8 +6,8 @@ COPY frontend/ ./
 RUN npm run build
 FROM mcr.microsoft.com/playwright/python:v1.58.0-noble
 WORKDIR /app
-COPY requirements.txt requirements-browser.txt ./
-RUN python -m pip install --no-cache-dir -r requirements-browser.txt
+COPY requirements.txt requirements-browser.txt requirements-foundry.txt ./
+RUN python -m pip install --no-cache-dir -r requirements-browser.txt -r requirements-foundry.txt
 COPY tri ./tri
 COPY --from=build /ui/dist ./frontend/dist
 RUN mkdir /reports && chown pwuser:pwuser /reports
