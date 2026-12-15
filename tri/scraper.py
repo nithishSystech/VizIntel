@@ -165,6 +165,20 @@ def parse_page(html, url, families):
     return title, text, links, records
 
 
+def has_static_content(html, url):
+    """Avoid rendering a complete static article or release table a second time."""
+    if source_filters(url) or urlsplit(url).hostname in ('help.salesforce.com', 'trailhead.salesforce.com', 'status.salesforce.com'):
+        return False
+    soup = BeautifulSoup(html, 'html.parser')
+    for element in soup.select('script, style, nav, footer, header, head, noscript'):
+        element.decompose()
+    root = soup.find('main') or soup.find('article') or soup.body or soup
+    text = root.get_text(' ', strip=True)
+    paragraphs = ' '.join(n.get_text(' ', strip=True) for n in root.select('p, li'))
+    return len(text) >= 400 and (len(root.select('tr')) >= 2 or
+        (bool(root.select('h1, h2, h3')) and len(paragraphs) >= 300))
+
+
 class Collector:
     def __init__(self, delay=1.0, timeout=30, browser=False, diagnostics=None):
         self.delay, self.timeout, self.browser = delay, timeout, browser
@@ -173,6 +187,7 @@ class Collector:
         self.diagnostics = Path(diagnostics) if diagnostics else None
         self.last_diagnostics = {}
         self.robots = {}
+        self.robots_failures = {}
         self.last_request = 0
         self.pw = self.context = self.browser_process = None
 
@@ -214,6 +229,8 @@ class Collector:
     def allowed(self, url, extra_hosts=()):
         p = urlsplit(url)
         origin = f'{p.scheme}://{p.netloc}'
+        if origin in self.robots_failures:
+            raise RuntimeError(self.robots_failures[origin])
         if origin not in self.robots:
             rp = RobotFileParser()
             try:
@@ -221,8 +238,14 @@ class Collector:
                 rp.parse(body.splitlines())
             except requests.HTTPError as exc:
                 if exc.response.status_code != 404:
-                    raise RuntimeError('Cannot verify robots.txt: ' + str(exc)) from exc
+                    message = 'Cannot verify robots.txt: ' + str(exc)
+                    self.robots_failures[origin] = message
+                    raise RuntimeError(message) from exc
                 rp.parse([])
+            except requests.RequestException as exc:
+                message = 'Cannot verify robots.txt: ' + str(exc)
+                self.robots_failures[origin] = message
+                raise RuntimeError(message) from exc
             self.robots[origin] = rp
         return self.robots[origin].can_fetch(AGENT, url)
 
@@ -235,7 +258,8 @@ class Collector:
             raise RuntimeError('Redirect destination disallowed by robots.txt')
         if urlsplit(url).fragment and source_filters(url) and not self.browser:
             raise RuntimeError('Hash-based filters require --playwright; HTTP cannot apply them')
-        if self.browser:
+        self.last_diagnostics = dict(retrieval_mode='http')
+        if self.browser and not has_static_content(html, final):
             final = browser_target(final, url)
             if self.pw is None:
                 from playwright.sync_api import sync_playwright
@@ -295,7 +319,7 @@ class Collector:
                     (rendered.body or rendered).append(container)
                     html = str(rendered)
                 rendered_text = page.locator('body').inner_text(timeout=5000)
-                self.last_diagnostics = dict(render_ready=ready, page_title=page.title(),
+                self.last_diagnostics = dict(retrieval_mode='playwright', render_ready=ready, page_title=page.title(),
                     visible_characters=len(rendered_text), requested_source_filters=source_filters(url),
                     final_source_filters=source_filters(final), blocked_requests=blocked[:100],
                     failed_requests=failed[:100])
