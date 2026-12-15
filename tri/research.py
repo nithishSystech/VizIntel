@@ -13,6 +13,7 @@ from bs4 import BeautifulSoup
 import requests
 
 from .verification import match_official_evidence
+from .releases import extract_release_records, release_targets
 from .scraper import Collector, SEEDS, HOSTS, VERSION, canonical, export, now, redact_text
 
 CATEGORIES = {
@@ -125,7 +126,7 @@ def extract(html, url, product, version, cutoff):
             record['verification_status'] = 'Unverified'
             record['verification_notes'].append('Passage mentions dates after the research cutoff; historical applicability requires review.')
         results.append(record)
-    return results
+    return results + extract_release_records(html, url, product, version, cutoff)
 
 
 def consolidate(records):
@@ -271,7 +272,7 @@ def main(argv=None):
         if args.search == 'brave':
             found, coverage['discovery'] = discover_brave(plan)
             seeds.extend(found)
-        queue = deque((canonical(u), 0) for u in (seeds or SEEDS + EXTRA_SEEDS))
+        queue = deque((canonical(u), 0) for u in (seeds or release_targets(args.version) + SEEDS + EXTRA_SEEDS))
         collector = Collector(timeout=args.timeout, browser=args.playwright,
                               diagnostics=args.output / 'diagnostics' if args.diagnostics else None)
         visited = set()
@@ -290,10 +291,15 @@ def main(argv=None):
                     if depth < args.depth:
                         soup = BeautifulSoup(html, 'html.parser')
                         from urllib.parse import urljoin
-                        for a in soup.select('a[href]'):
+                        anchors = soup.select('a[href]')
+                        anchors.sort(key=lambda a: (0 if args.version in a['href'] else 1, a['href']))
+                        for a in anchors:
                             link = canonical(urljoin(final, a['href']))
                             if urlsplit(link).hostname in HOSTS and re.search(r'release|whatsnew|issue|support|upgrade|requirement|compatib|security|api|lifecycle', link, re.I):
-                                queue.append((link, depth + 1))
+                                if args.version in link:
+                                    queue.appendleft((link, depth + 1))
+                                else:
+                                    queue.append((link, depth + 1))
                 except Exception as exc:
                     entry['error'] = redact_text(str(exc))
                 entry['diagnostics'] = collector.last_diagnostics
