@@ -21,6 +21,9 @@ class JobTests(unittest.TestCase):
                 self.assertEqual(command[:4], [__import__('sys').executable,'-u','-m','tri'])
                 self.assertIn('2026.3',command)
                 self.assertNotIn('shell',kwargs)
+                output=Path(command[command.index('--output')+1])
+                (output/'pages.json').write_text('[{"title":"Live page"}]')
+                (output/'progress.json').write_text('{"captured_pages":1}')
                 entered.set();release.wait(3)
                 output=Path(command[command.index('--output')+1])
                 (output/'research.json').write_text('[{"feature_name":"Test"}]')
@@ -42,6 +45,8 @@ class JobTests(unittest.TestCase):
                 with post({'version':'2026.3'}) as response:
                     self.assertEqual(response.status,202);job=json.load(response)
                 self.assertTrue(entered.wait(1))
+                with urlopen(base+'/api/research/'+job['id']+'/reports/pages.json') as response:
+                    self.assertEqual(json.load(response)[0]['title'],'Live page')
                 with self.assertRaises(HTTPError) as e:post({'version':'2026.2'})
                 self.assertEqual(e.exception.code,409)
                 with self.assertRaises(HTTPError):urlopen(base+'/api/research/'+job['id']+'/reports/research.json')
