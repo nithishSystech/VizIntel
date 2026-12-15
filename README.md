@@ -234,3 +234,12 @@ Only collected official Salesforce issue-detail pages and Tableau release notes 
 Community collection is still best effort and access-dependent. Missing or private discussions will not appear. Older report files lack the new classification; **start a new research run** to populate matches. The UI does not invent examples when none are collected.
 
 Regression tests: `python -m unittest discover -s tests -v`. The tests in `tests/test_verification.py` cover exact IDs, official permalinks, product conflicts, version uncertainty, non-defect discussions and false confirmation from community hosts. This enhancement was prepared through GitHub while the Cloud execution environment was unavailable; these new tests and the frontend build still need to run before deployment.
+
+
+## Release index and short metadata rows
+
+Default research now attempts version-specific Desktop, Server and Prep release URLs before the broad discovery indexes. These URLs are discovery candidates, not assertions that the release exists. Explicit `--url` / `--url-file` source lists retain priority. Matching version links are prioritized during bounded crawling.
+
+A separate parser reads short official release-table rows and explicitly labelled release-date fields, including English month dates. It preserves maintenance versions and product associations. Unlabelled dates and last-update columns are not promoted to release dates; future dates outside the research cutoff remain unconfirmed. No dates from chat or search snippets are hardcoded.
+
+Source access errors (including robots 403 responses) still stop collection. Seeing information in a normal browser does not establish automated access from the worker. Inspect the latest run's `sources.json` and `run.log` when the UI shows source problems. These parser changes and `tests/test_releases.py` were prepared while Cloud execution was unavailable; the new tests and live extraction still require validation.
