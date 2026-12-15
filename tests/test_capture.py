@@ -36,5 +36,15 @@ class CaptureTests(unittest.TestCase):
             self.assertEqual(len(json.loads((root/'out'/'pages.json').read_text())),1)
             self.assertEqual(json.loads((root/'out'/'coverage-summary.json').read_text())['phase'],'collect')
 
+    def test_official_issue_titles_are_structured_and_version_scoped(self):
+        html='<main><p>Two results</p><a href="/s/issue?id=example1">Tableau Server 2026.2.3 logging issue</a><a href="/s/issue?id=example2">General server behavior</a></main>'
+        page=capture_page(html,'https://help.salesforce.com/s/issues','2026.2')
+        self.assertEqual(len(page['items']),2)
+        self.assertIn('2026.2.3',page['observed_versions'])
+        self.assertEqual(page['items'][0]['version_scope'],'explicit_mention')
+        self.assertEqual(page['items'][1]['version_scope'],'needs_review')
+        self.assertIsNone(page['items'][0]['description'])
+        self.assertNotIn('verification_status',page['items'][0])
+
 if __name__=='__main__':
     unittest.main()
