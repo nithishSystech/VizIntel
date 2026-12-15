@@ -13,6 +13,7 @@ from bs4 import BeautifulSoup
 import requests
 
 from .verification import match_official_evidence
+from .capture import capture_page
 from .releases import extract_release_records, release_indexes, discover_release_links, version_matches
 from .scraper import Collector, SEEDS, HOSTS, VERSION, canonical, export, now, redact_text
 
@@ -185,6 +186,8 @@ def discover_brave(search_queries, limit=3):
 
 def write_reports(output, records, inventory, coverage, target):
     output.mkdir(parents=True, exist_ok=True)
+    pages = coverage.pop('collected_pages', [])
+    (output / 'pages.json').write_text(json.dumps(pages, indent=2), encoding='utf-8')
     records = match_official_evidence(consolidate(records))
     export(output, records, inventory)
     # Reuse safe Excel cell serialization; its generic filenames are renamed.
@@ -199,7 +202,7 @@ def write_reports(output, records, inventory, coverage, target):
     requested = target['version']
     matches = [r for r in catalog if version_matches(r['version'], requested)]
     discovery_status = 'discovered' if matches else 'not_observed_in_visited_pages' if catalog else 'unable_to_verify'
-    summary = dict(target=target, version_discovery=dict(status=discovery_status,
+    summary = dict(target=target, collected_pages=len(pages), phase=coverage.get('phase', 'analyze'), version_discovery=dict(status=discovery_status,
         matched_releases=matches, observed_versions=sorted({r['version'] for r in catalog}, reverse=True),
         note='Absence from a bounded or failed crawl is not proof that a release does not exist.'), generated_at=now(), total_candidates=len(records),
         release_related_candidates=len(eligible), missing_categories=missing,
@@ -245,6 +248,7 @@ def write_reports(output, records, inventory, coverage, target):
 
 def main(argv=None):
     parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument('--phase', choices=['collect', 'analyze'], default='analyze', help='Collect displays web structure; analyze additionally extracts and verifies claims')
     parser.add_argument('--product', default='Tableau')
     parser.add_argument('--version', required=True)
     parser.add_argument('--cutoff', type=date.fromisoformat, default=date.today())
@@ -264,14 +268,17 @@ def main(argv=None):
     if args.max_pages < 1 or args.depth < 0 or args.timeout < 1:
         parser.error('Invalid crawl bounds')
     plan = queries(args.product, args.version)
-    coverage = dict(queries=plan, discovery=[], release_catalog=[], scope='Official public sources; community collection is best effort. No private access.', cutoff_policy='Current pages are not historical snapshots; post-cutoff claims require review.')
+    coverage = dict(phase=args.phase, collected_pages=[], queries=plan, discovery=[], release_catalog=[], scope='Official public sources; community collection is best effort. No private access.', cutoff_policy='Current pages are not historical snapshots; post-cutoff claims require review.')
     records, inventory = [], []
     args.output.mkdir(parents=True, exist_ok=True)
     if args.fixtures:
         for fixture in json.loads(args.fixtures.read_text(encoding='utf-8'))[:args.max_pages]:
             html = (args.fixtures.parent / fixture['html_file']).read_text(encoding='utf-8')
             coverage['release_catalog'].extend(discover_release_links(html, fixture['url']))
-            found = extract(html, fixture['url'], args.product, args.version, args.cutoff)
+            page = capture_page(html, fixture['url'], args.version)
+            if page['content_characters']:
+                coverage['collected_pages'].append(page)
+            found = extract(html, fixture['url'], args.product, args.version, args.cutoff) if args.phase == 'analyze' else []
             records.extend(found)
             inventory.append(dict(url=fixture['url'], status='offline_fixture', record_count=len(found), error=None))
     else:
@@ -297,9 +304,13 @@ def main(argv=None):
                     discovered = discover_release_links(html, final)
                     coverage['release_catalog'].extend(discovered)
                     requested_links = {r['url'] for r in discover_release_links(html, final, args.version)}
-                    found = extract(html, final, args.product, args.version, args.cutoff)
+                    page = capture_page(html, final, args.version)
+                    if page['content_characters']:
+                        coverage['collected_pages'].append(page)
+                    entry['content_characters'] = page['content_characters']
+                    found = extract(html, final, args.product, args.version, args.cutoff) if args.phase == 'analyze' else []
                     records.extend(found)
-                    entry.update(status='collected' if found else 'no_matching_evidence', record_count=len(found), final_url=final)
+                    entry.update(status='collected' if found or (args.phase == 'collect' and page['content_characters']) else 'no_matching_evidence', record_count=len(found), final_url=final)
                     if depth < args.depth:
                         soup = BeautifulSoup(html, 'html.parser')
                         from urllib.parse import urljoin
@@ -316,7 +327,7 @@ def main(argv=None):
                     entry['error'] = redact_text(str(exc))
                 entry['diagnostics'] = collector.last_diagnostics
                 inventory.append(entry)
-                print(f"{entry['status']}: {url} ({entry['record_count']} candidates)" + (f" — {entry['error']}" if entry['error'] else ""), flush=True)
+                print(f"{entry['status']}: {url} ({entry.get('content_characters', 0)} text characters, {entry['record_count']} candidates)" + (f" — {entry['error']}" if entry['error'] else ""), flush=True)
         finally:
             collector.close()
         for url in sorted({u for u, _ in queue} - visited):
@@ -324,4 +335,6 @@ def main(argv=None):
     summary = write_reports(args.output, records, inventory, coverage,
         dict(product=args.product, version=args.version, cutoff=args.cutoff.isoformat()))
     print(json.dumps(summary, indent=2))
+    if args.phase == 'collect':
+        return 0 if summary['collected_pages'] else 2
     return 0 if any(r['release_relevance'] == 'explicit' for r in records) else 2
