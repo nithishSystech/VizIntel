@@ -12,13 +12,16 @@ from http.server import SimpleHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 from urllib.parse import unquote, urlsplit
 
-REPORTS = {'research.json','issues.json','coverage-summary.json','sources.json','coverage.json',
+REPORTS = {'pages.json','research.json','issues.json','coverage-summary.json','sources.json','coverage.json',
            'report.md','upgrade-checklist.md','comparison.xlsx','report.xlsx'}
 
 
 class Jobs:
     """One worker per server; immutable per-run output directories."""
-    def __init__(self, reports, source_file=None, max_pages=30, timeout=1800, runner=None):
+    def __init__(self, reports, source_file=None, max_pages=30, timeout=1800, runner=None, phase='collect'):
+        if phase not in ('collect', 'analyze'):
+            raise ValueError('Unknown research phase')
+        self.phase = phase
         self.root = (reports / 'runs').resolve()
         self.root.mkdir(parents=True, exist_ok=True)
         self.source_file = source_file.resolve() if source_file else None
@@ -56,7 +59,7 @@ class Jobs:
                 raise RuntimeError('A research run is already active. Wait for it to finish.')
             identifier = uuid.uuid4().hex
             self.active = identifier
-            job = dict(id=identifier, version=version, status='queued', error=None,
+            job = dict(id=identifier, version=version, phase=self.phase, status='queued', error=None,
                        created_at=datetime.now(timezone.utc).isoformat())
             try:
                 (self.root / identifier).mkdir()
@@ -75,7 +78,7 @@ class Jobs:
             self.save(job)
             command = [sys.executable, '-u', '-m', 'tri', 'research', '--version', job['version'],
                        '--playwright', '--diagnostics', '--max-pages', str(self.max_pages),
-                       '--output', str(folder)]
+                       '--phase', self.phase, '--output', str(folder)]
             if self.source_file:
                 command += ['--url-file', str(self.source_file)]
             with (folder / 'run.log').open('w', encoding='utf-8') as log:
@@ -192,6 +195,7 @@ class Handler(SimpleHTTPRequestHandler):
 
 def main(argv=None):
     parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument('--phase', choices=['collect','analyze'], default='collect')
     parser.add_argument('--api-only', action='store_true', help='Run API without requiring or serving React assets')
     parser.add_argument('--source-url-file', type=Path, help='Server-controlled source URL list for new research jobs')
     parser.add_argument('--max-pages', type=int, default=30)
@@ -208,7 +212,7 @@ def main(argv=None):
     if args.source_url_file and not args.source_url_file.is_file():
         parser.error('Source URL file does not exist')
     args.reports.mkdir(parents=True, exist_ok=True)
-    jobs = Jobs(args.reports, args.source_url_file, args.max_pages, args.job_timeout)
+    jobs = Jobs(args.reports, args.source_url_file, args.max_pages, args.job_timeout, phase=args.phase)
     server = ThreadingHTTPServer((args.host,args.port),partial(Handler,reports=args.reports,assets=args.assets,jobs=jobs,api_only=args.api_only))
     print(f'VizIntel {"API" if args.api_only else "UI + API"}: http://{args.host}:{args.port} · reports: {args.reports.resolve()}',flush=True)
     try:
