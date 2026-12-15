@@ -68,7 +68,7 @@ The **POC validation** workflow runs:
 3. A live browser-to-API collection test.
 4. A bounded public-source collection smoke test.
 
-Artifacts include a live UI screenshot, timing proof, collected pages and source errors. The first measured UI test displayed captured Salesforce content in **11.1 seconds** on the GitHub runner; this is not a latency guarantee or proof of version-specific coverage. Validation passed 45 tests, built React, and displayed five real official issue links for version 2026.2. The later result-card changes and subsequent commits are checked by the same workflow.
+Artifacts include a live UI screenshot, timing proof, collected pages and source errors. The latest live UI test displayed **10 official issue-result cards in 9.01 seconds** on the GitHub runner; this is not a latency guarantee or proof of version-specific coverage. The validated result-card build passed **46 tests**, built React, displayed **10 real official issue-result cards** for version 2026.2, and switched to version 2026.3 through the default API without a custom source file. A five-page live issue collection completed in about **66 seconds with zero source failures**. These are runner measurements, not universal timing guarantees.
 
 ```powershell
 python -m unittest discover -s tests -v
@@ -146,3 +146,8 @@ The default POC source scope is public Tableau Known Issues and linked issue rec
 Known Issues search results are displayed as structured cards with original title, official issue URL, issue reference and numeric versions literally mentioned in the title. Unknown descriptions/statuses are not filled in. An official issue listing is distinct from independently verified affected/fixed versions or a confirmed community match.
 
 The live test now uses the default API source selection, asserts actual issue cards are visible for 2026.2, switches the input to 2026.3, and checks that the source query changes dynamically. Proof artifacts contain screenshots for both versions. A query with no matching results must be reported honestly; do not manufacture records for a demo.
+
+
+Latest validated run: https://github.com/nithishSystech/VizIntel/actions/runs/49514163739
+
+Its `poc-validation-results` artifact includes screenshots for 2026.2 and 2026.3, `proof.json`, source captures, logs and the built frontend. This verifies focused Known Issues collection and UI delivery; it does not certify comprehensive release dates, feature coverage or a client deployment.
