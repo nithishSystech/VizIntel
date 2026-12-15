@@ -69,3 +69,13 @@ The browser now waits up to `--timeout` seconds for substantive main/article con
 Salesforce Known Issues uses Coveo search. Browser subrequests from Salesforce Help now permit the observed `/rest/search/v2` dependency on `platform.cloud.coveo.com`, and `/digital/` assets on `a.sfdcstatic.com` and `c.salesforce.com`, subject to public-address and robots checks. These hosts are not crawl targets or permitted document navigations. Analytics/chat providers remain blocked. The Known Issues landing page requires issue detail links or explicit W-IDs before producing candidates; navigation/help text is excluded. Diagnostic request URLs omit query strings, and text captures redact common token values. Treat captures as potentially sensitive and inspect them before sharing.
 
 Known Issues result links are read across the rendered document, including open shadow roots and results outside `<main>`. Each detail link becomes a separate unverified candidate with its own title and URL. Detail pages are prioritized when the crawl budget permits. A one-page run only collects the index; use `--max-pages 6 --depth 1` to follow some results. The default Known Issues index includes all Salesforce products: its records must not be treated as Tableau-specific until product and version evidence is validated.
+
+### Use a filtered Known Issues URL
+
+Copy the complete browser URL (including everything after `#`) into a UTF-8 text file named `source-urls.txt`, one URL per line. Then run:
+
+```powershell
+python -m tri --playwright --diagnostics --url-file source-urls.txt --max-pages 6 --depth 1 --timeout 45 --output tableau-check
+```
+
+Known Issues hash filters survive canonicalization and HTTP language redirects before browser navigation. Hash-filtered URLs require Playwright; HTTP alone cannot apply them. Requested filters and final URL filters are recorded as provenance, not proof of an issue's affected versions or product. Salesforce seasonal selections such as `Winter '26` are not mapped to Tableau `2026.2`/`2026.3`. Do not add `--family` unless you want to discard results lacking explicit numeric version evidence. Linked detail pages are prioritized; pagination through every search result is not implemented. Confirm the rendered filters and result content before claiming complete Tableau coverage.
