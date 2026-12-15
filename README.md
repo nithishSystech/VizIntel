@@ -79,3 +79,47 @@ python -m tri --playwright --diagnostics --url-file source-urls.txt --max-pages 
 ```
 
 Known Issues hash filters survive canonicalization and HTTP language redirects before browser navigation. Hash-filtered URLs require Playwright; HTTP alone cannot apply them. Requested filters and final URL filters are recorded as provenance, not proof of an issue's affected versions or product. Salesforce seasonal selections such as `Winter '26` are not mapped to Tableau `2026.2`/`2026.3`. Do not add `--family` unless you want to discard results lacking explicit numeric version evidence. Linked detail pages are prioritized; pagination through every search result is not implemented. Confirm the rendered filters and result content before claiming complete Tableau coverage.
+
+## Release research workflow
+
+The existing evidence scraper remains available. The new `research` command adds bounded discovery, passage extraction, conservative product/version checks, exact-claim deduplication, availability conflict flags, and a complete report package:
+
+```powershell
+python -m pip install -r requirements-browser.txt
+python -m playwright install chromium
+python -m tri research --product Tableau --version 2026.3 --cutoff 2026-12-15 --playwright --diagnostics --max-pages 30 --depth 2 --output research-reports
+```
+
+Use `--url` or `--url-file source-urls.txt` to supply specific official URLs, including the filtered Known Issues URL. Default discovery follows links from release notes, documentation, known issues, community, and support starting points. Optional targeted web discovery:
+
+```powershell
+$env:BRAVE_SEARCH_API_KEY = "your-key"
+python -m tri research --version 2026.3 --search brave --playwright --output research-reports
+```
+
+The fixed Brave endpoint receives only the research queries. Keys are read from the environment and never included in reports. Original pages must be retrieved; snippets are not used as evidence. Only the existing source host allowlist is collected; third-party articles are not yet ingested. Public community evidence is best effort; private/Slack content requires a separately authorized integration. Search API errors are recorded in coverage.json.
+
+Outputs:
+
+- `report.md`: executive summary, release overview, categorized claims with citations, product counts, source references and gaps.
+- `research.json`: structured claims, product/version context, availability, limitations, evidence excerpts, confidence and conflicts.
+- `comparison.xlsx`: Evidence and Coverage worksheets.
+- `sources.json`: visited sources, errors and pages skipped by the crawl budget.
+- `coverage.json`: query plan and discovery outcomes.
+- `coverage-summary.json`: category gaps, candidate counts and verification totals.
+- `upgrade-checklist.md`: known-issue/upgrade review actions plus generic deployment checks.
+
+Verification is rule-based, not an LLM's assertion. A `Verified` label applies to the literal passage only when an official source explicitly associates the release and named Tableau product. Unknown fields stay null/empty; technical explanations and business benefits are not synthesized. The extractor uses paragraphs, list items, table rows and headings; custom components may require further adapters. Source facts are not independently tested. Different availability claims for the same heading/product/version are flagged for review rather than overwritten. Only identical passages with identical product/version context are merged; semantic duplicates may remain. Records without explicit release relevance are kept for review and excluded from report conclusions. Current pages cannot establish a past snapshot: cutoff dates guide review, not archival reconstruction. Missing coverage must not be described as absence of features or issues. No exhaustive crawl or client-ready factual verification is claimed.
+
+### Offline validation
+
+`--fixtures manifest.json` disables network collection. The manifest is a JSON list of `{ "url": "https://official-source/...", "html_file": "page.html" }`, with HTML paths relative to the manifest. Fixture documents are test inputs, not production evidence. Run `python -m unittest discover -s tests -v` for extraction, conflict, deduplication and full export tests.
+
+### Headless Linux deployment
+
+```sh
+docker build -t vizintel .
+docker run --rm --init --shm-size=1g --memory=4g --cpus=2 -v "$PWD/research-reports:/data/research" vizintel research --version 2026.3 --playwright --output /data/research
+```
+
+Ensure the mounted output directory is writable by the image's `pwuser`. The image pins Playwright and Chromium together, runs as non-root and uses headless mode. No GUI or hardcoded Windows path is required. Set `BRAVE_SEARCH_API_KEY` with your scheduler's secret mechanism and pass it as an environment binding when using Brave. Use a scheduled container/job for recurring research and retain logs and outputs per run. Exit code 2 indicates no release-related candidates. Deployment sizing is provisional; enforce limits, restrict network egress and validate website access on the actual server. The Docker image must be built and smoke-tested in your deployment environment before production use.
