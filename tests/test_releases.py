@@ -1,6 +1,6 @@
 from datetime import date
 import unittest
-from tri.releases import extract_release_records, release_indexes, discover_release_links
+from tri.releases import extract_release_records, release_indexes, discover_release_links, version_matches
 
 INDEX='https://www.tableau.com/support/releases'
 # Synthetic fixture data, not independently researched release dates.
@@ -44,6 +44,16 @@ class ReleaseExtractionTests(unittest.TestCase):
     def test_indexes_do_not_assume_a_version(self):
         self.assertEqual(release_indexes(),[INDEX,INDEX+'/server'])
         self.assertEqual(discover_release_links('<p>Index temporarily unavailable</p>',INDEX,'2026.3'),[])
+
+    def test_family_and_patch_version_boundaries(self):
+        self.assertTrue(version_matches('2026.2', '2026.2'))
+        self.assertTrue(version_matches('2026.2.5', '2026.2'))
+        self.assertTrue(version_matches('2026.2.5', '2026.2.5'))
+        self.assertFalse(version_matches('2026.2.6', '2026.2.5'))
+        self.assertFalse(version_matches('2026.20', '2026.2'))
+        self.assertFalse(version_matches('2026.2.50', '2026.2.5'))
+        self.assertFalse(version_matches('2026.2', '2026.2.5'))
+        self.assertFalse(version_matches("Winter '26", '2026.2'))
 
 if __name__=='__main__':
     unittest.main()
