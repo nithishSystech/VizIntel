@@ -36,6 +36,8 @@ jobs:
         run: npm --prefix frontend run build
       - name: Install browser
         run: python -m playwright install --with-deps chromium
+      - name: Live React to Python API smoke test
+        run: python tests/poc_browser_smoke.py
       - name: Public source collection smoke test
         continue-on-error: true
         run: |
@@ -48,5 +50,6 @@ jobs:
           path: |
             smoke-results/
             collection.log
+            poc-ui-proof/
             frontend/dist/
           retention-days: 3
