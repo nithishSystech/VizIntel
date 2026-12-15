@@ -88,6 +88,17 @@ class ScraperTests(unittest.TestCase):
         self.assertEqual(len(rows), 1)
         self.assertEqual(rows[0]['linked_urls'], ['https://help.salesforce.com/s/issue?id=example'])
 
+    def test_results_outside_main_and_nested_lists_are_extracted(self):
+        html = """<title>Known Issues</title><body><main><p>Learn how to navigate Known Issues.</p></main>
+        <div><ul><li><div><a href="/s/issue?id=one">App menu setup page fails to load in Lightning Experience</a></div></li>
+        <li><div><a href="/s/issue?id=two">Unable to export a workbook with a published data source</a></div></li></ul></div></body>"""
+        rows = parse_page(html, 'https://help.salesforce.com/s/issues', [])[3]
+        self.assertEqual(len(rows), 2)
+        self.assertTrue(rows[0]['title'].startswith('App menu'))
+        self.assertEqual(rows[0]['linked_urls'], ['https://help.salesforce.com/s/issue?id=one'])
+        self.assertEqual(rows[0]['product'], 'Unknown')
+        self.assertEqual(rows[0]['affected_versions'], [])
+
     def test_search_dependencies_are_scoped(self):
         page = 'https://help.salesforce.com/s/issues'
         search = 'https://platform.cloud.coveo.com/rest/search/v2?access_token=secret'
