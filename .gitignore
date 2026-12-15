@@ -6,3 +6,5 @@ work/
 research-reports/
 *-check/
 .env
+frontend/node_modules/
+frontend/dist/
