@@ -1,0 +1,52 @@
+name: POC validation
+on:
+  push:
+    branches: [work]
+    paths:
+      - 'tri/**'
+      - 'tests/**'
+      - 'frontend/**'
+      - 'requirements*.txt'
+      - '.github/workflows/poc-validation.yml'
+  workflow_dispatch:
+permissions:
+  contents: read
+concurrency:
+  group: poc-validation-work
+  cancel-in-progress: true
+jobs:
+  validate:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - name: Install Python dependencies
+        run: python -m pip install -r requirements-browser.txt
+      - name: Python regression tests
+        run: python -m unittest discover -s tests -v
+      - name: Install frontend dependencies
+        run: npm --prefix frontend install --no-audit --no-fund
+      - name: Build React
+        run: npm --prefix frontend run build
+      - name: Install browser
+        run: python -m playwright install --with-deps chromium
+      - name: Public source collection smoke test
+        continue-on-error: true
+        run: |
+          python -m tri research --version 2026.2 --phase collect --playwright --diagnostics --max-pages 3 --depth 1 --timeout 12 --output smoke-results 2>&1 | tee collection.log
+      - name: Upload diagnostic reports
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: poc-validation-results
+          path: |
+            smoke-results/
+            collection.log
+            frontend/dist/
+          retention-days: 3
