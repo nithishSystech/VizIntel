@@ -5,7 +5,7 @@ import unittest
 from unittest.mock import MagicMock, patch
 
 from openpyxl import load_workbook
-from tri.scraper import Collector, canonical, export, parse_page, safe_url, dependency_hosts, diagnostic_url, redact_text
+from tri.scraper import Collector, canonical, export, parse_page, safe_url, dependency_hosts, diagnostic_url, redact_text, browser_target, source_filters
 
 
 class ScraperTests(unittest.TestCase):
@@ -108,6 +108,24 @@ class ScraperTests(unittest.TestCase):
         self.assertEqual(dependency_hosts(page, 'https://platform.cloud.coveo.com/admin', 'fetch', 'GET'), set())
         self.assertEqual(diagnostic_url(search), 'https://platform.cloud.coveo.com/rest/search/v2')
         self.assertNotIn('secret', redact_text('access_token=secret&x=1'))
+
+    def test_hash_filters_survive_queue_and_language_redirect(self):
+        requested = "https://help.salesforce.com/s/issues#f[sfcategoryfull]=Tableau%7CTableau%20Server&f[sffound_in_version_external__c]=Winter%20'26"
+        queued = canonical(requested)
+        final = browser_target('https://help.salesforce.com/s/issues?language=en_US', queued)
+        self.assertEqual(source_filters(final)['f[sfcategoryfull]'], ['Tableau|Tableau Server'])
+        self.assertEqual(source_filters(final)["f[sffound_in_version_external__c]"], ["Winter '26"])
+        self.assertIn('?language=en_US#', final)
+        self.assertEqual(canonical('https://www.tableau.com/support/releases#heading'), 'https://www.tableau.com/support/releases')
+        self.assertEqual(browser_target('https://help.salesforce.com/login', requested), 'https://help.salesforce.com/login')
+
+    def test_seasonal_filters_are_not_tableau_version_evidence(self):
+        url = "https://help.salesforce.com/s/issues#f[sfcategoryfull]=Tableau%7CTableau%20Server&f[sffound_in_version_external__c]=Winter%20'26"
+        html = '<main><a href="/s/issue?id=one">Unable to export workbook with a published data source</a></main>'
+        row = parse_page(html, url, [])[3][0]
+        self.assertEqual(row['requested_source_filters']["f[sffound_in_version_external__c]"], ["Winter '26"])
+        self.assertEqual(row['affected_versions'], [])
+        self.assertEqual(row['product'], 'Unknown')
 
     def test_robots_denial(self):
         collector = Collector()
