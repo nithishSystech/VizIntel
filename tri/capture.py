@@ -11,7 +11,13 @@ def capture_page(html, url, requested_version):
     title = soup.title.get_text(' ', strip=True) if soup.title else url
     for element in soup.select('script, style, nav, header, footer, noscript, form, head'):
         element.decompose()
-    root = soup.find('main') or soup.find('article') or soup.body or soup
+    body = soup.body or soup
+    root = soup.find('main') or soup.find('article') or body
+    if len(root.get_text(' ', strip=True)) < 150 and len(body.get_text(' ', strip=True)) > len(root.get_text(' ', strip=True)):
+        root = body
+    full_text = redact_text(root.get_text(' ', strip=True))
+    full_text_truncated = len(full_text) > 200000
+    full_text = full_text[:200000]
     sections, current = [], dict(heading='Page content', level=0, paragraphs=[])
     sections.append(current)
     count, characters, truncated = 0, 0, False
@@ -52,9 +58,9 @@ def capture_page(html, url, requested_version):
             break
     text = ' '.join([title] + [s['heading'] + ' ' + ' '.join(s['paragraphs']) for s in sections])
     return dict(page_id=hashlib.sha256(url.encode()).hexdigest()[:16], source_url=url,
-        title=redact_text(title), requested_version=requested_version,
+        title=redact_text(title), requested_version=requested_version, source_text=full_text,
         observed_versions=sorted(set(VERSION.findall(text))),
         retrieved_at=now(), sections=sections, links=links,
-        content_characters=sum(len(p) for s in sections for p in s['paragraphs']),
-        truncated=truncated, interpretation_status='collected_content_only',
+        content_characters=len(full_text),
+        truncated=truncated or full_text_truncated, interpretation_status='collected_content_only',
         note='Source text is displayed as collected. Version mentions do not establish product applicability, verification or resolution.')
