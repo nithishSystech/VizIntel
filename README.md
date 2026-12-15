@@ -135,17 +135,46 @@ npm --prefix frontend run build
 python -m tri.web --reports .\tableau-results --port 3000
 ```
 
-Open **http://localhost:3000**. Keep the terminal running. If your report folder is `research-reports`, replace `tableau-results` in the command with that folder name. The UI loads the existing JSON/Markdown files; **Refresh** reads the latest completed output. It does not run research jobs or edit reports. Findings support text search, category/status filters, evidence detail panels and JSON export. Sources & coverage shows incomplete/failed collection and missing categories. Report and checklist tabs show the original Markdown as plain text with download buttons. Verified counts use only explicit `Verified` labels; candidate counts are never presented as confirmed defects.
+Open **http://localhost:3000**. Keep the terminal running. If your report folder is `research-reports`, replace `tableau-results` in the command with that folder name. The UI loads the existing JSON/Markdown files; **Refresh** reads the latest completed output. The version form starts new research jobs through the Python API; existing reports are never edited. Findings support text search, category/status filters, evidence detail panels and JSON export. Sources & coverage shows incomplete/failed collection and missing categories. Report and checklist tabs show the original Markdown as plain text with download buttons. Verified counts use only explicit `Verified` labels; candidate counts are never presented as confirmed defects.
 
 Alternatively use **Import reports** to select `research.json` (or legacy `issues.json`) alongside `sources.json`, `coverage-summary.json`, `coverage.json`, `report.md` and `upgrade-checklist.md`. Files stay in the browser tab and are not uploaded. This works on a statically hosted build with no Python server. Importing a new batch replaces the previous run. Empty datasets and errors are shown explicitly; no synthetic/demo data is mixed into real results.
 
-The report server defaults to localhost and serves only an allowlist of report filenames and built frontend assets. No directory listing, arbitrary file access or research execution API is exposed. Bind to another host only behind your deployment's authentication and access controls; reports may contain confidential data. This lightweight server is for local viewing and controlled deployments, not a public authenticated application.
+The report server defaults to localhost and serves only an allowlist of report filenames and built frontend assets. No directory listing or arbitrary file access is exposed. The research API accepts only a validated version. Bind to another host only behind your deployment's authentication and access controls; reports may contain confidential data. This lightweight server is for local viewing and controlled deployments, not a public authenticated application.
 
 For UI development: `npm --prefix frontend run dev` (static file import mode). For a deployable viewer container:
 
 ```sh
 docker build -f Dockerfile.ui -t vizintel-ui .
-docker run --rm -p 127.0.0.1:3000:3000 -v "$PWD/tableau-results:/reports:ro" vizintel-ui
+docker run --rm -p 127.0.0.1:3000:3000 -v "$PWD/tableau-results:/reports" vizintel-ui
 ```
 
-The viewer container runs as a non-root user and reads reports from a read-only mount. Existing worker Dockerfile remains the research execution image. Put public hosting behind HTTPS/authentication using your organization's platform; no login system is bundled.
+The viewer container runs as a non-root user and reads reports from a writable mount when starting jobs. Existing worker Dockerfile remains the research execution image. Put public hosting behind HTTPS/authentication using your organization's platform; no login system is bundled.
+
+
+## Run research from the React UI
+
+From the project root in your activated Python environment:
+
+```powershell
+git pull origin work
+python -m pip install -r requirements-browser.txt
+python -m playwright install chromium
+npm --prefix frontend install
+npm --prefix frontend run build
+python -m tri.web --reports .\tableau-results --port 3000
+```
+
+Open **http://localhost:3000**, enter `2026.3` in **Research a Tableau release**, and click **Start research**. The UI polls the job status, shows the research log, and loads that run's results when finished. No source URL file is required. If you want to restrict collection to your selected sources, create the file first and start the server with `--source-url-file .\source-urls.txt`. Source selection is server configuration; clients cannot supply commands, paths or arbitrary URLs.
+
+API endpoints:
+
+- `POST /api/research` with JSON `{ "version": "2026.3" }` returns HTTP 202 and a run ID.
+- `GET /api/research/<id>` returns status, version, timestamps, errors and a bounded log tail.
+- `GET /api/research/<id>/reports/research.json` (or another allowlisted report filename) reads a finished run.
+- `GET /api/reports/<filename>` continues to serve files at the configured report folder's root.
+
+Statuses: `queued`, `running`, `completed`, `no_evidence`, `failed`, `interrupted`. A completed job does not imply verified release coverage. `no_evidence` loads the empty dataset and coverage gaps rather than claiming collection succeeded. Only one job runs per server process; a concurrent request receives HTTP 409. Reports and job metadata are saved in `tableau-results/runs/<id>/`, including `run.log` and `job.json`. Runs have a default 30-minute process timeout and 30-page crawl cap, adjustable with `--job-timeout` and `--max-pages` (1–100). A restarted server reports unfinished runs as interrupted; it does not resume them. Refreshing the browser loses its selected job; its output remains available by run ID or file import. Static hosting supports viewing/import only; starting jobs needs the Python backend.
+
+The worker uses the active Python interpreter with an argument list and no shell. Version input is strictly validated. The backend keeps Playwright work outside HTTP request threads so status requests stay responsive. This is a local/single-process job service, not a durable multi-worker queue. Protect the backend with platform authentication before remote deployment. The UI Dockerfile now includes Python research dependencies and Chromium; `/reports` must be writable by `pwuser` for job output. Container build validation remains subject to registry availability.
+
+Development: run the Python server on port 3000 and `npm --prefix frontend run dev` in a second terminal. Vite proxies `/api` to port 3000. Static assets must have been built once before starting the Python server.
