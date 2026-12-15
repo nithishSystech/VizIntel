@@ -27,7 +27,7 @@ jobs:
         with:
           node-version: '22'
       - name: Install Python dependencies
-        run: python -m pip install -r requirements-browser.txt
+        run: python -m pip install -r requirements-browser.txt -r requirements-foundry.txt
       - name: Python regression tests
         run: python -m unittest discover -s tests -v
       - name: Install frontend dependencies
@@ -36,6 +36,8 @@ jobs:
         run: npm --prefix frontend run build
       - name: Install browser
         run: python -m playwright install --with-deps chromium
+      - name: Foundry summary UI wiring (mock provider)
+        run: python tests/poc_foundry_ui_smoke.py
       - name: Live React to Python API smoke test
         run: python tests/poc_browser_smoke.py
       - name: Public source collection smoke test
@@ -62,5 +64,6 @@ jobs:
             smoke-results/
             collection.log
             poc-ui-proof/
+            foundry-ui-proof/
             frontend/dist/
           retention-days: 3
