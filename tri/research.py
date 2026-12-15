@@ -7,13 +7,14 @@ import json
 import os
 from pathlib import Path
 import re
+import time
 from urllib.parse import urlsplit, urljoin
 
 from bs4 import BeautifulSoup
 import requests
 
 from .verification import match_official_evidence
-from .capture import capture_page
+from .capture import capture_page, save_snapshot
 from .releases import extract_release_records, release_indexes, discover_release_links, version_matches
 from .scraper import Collector, SEEDS, HOSTS, VERSION, canonical, export, now, redact_text
 
@@ -270,7 +271,9 @@ def main(argv=None):
     plan = queries(args.product, args.version)
     coverage = dict(phase=args.phase, collected_pages=[], queries=plan, discovery=[], release_catalog=[], scope='Official public sources; community collection is best effort. No private access.', cutoff_policy='Current pages are not historical snapshots; post-cutoff claims require review.')
     records, inventory = [], []
+    started = time.monotonic()
     args.output.mkdir(parents=True, exist_ok=True)
+    save_snapshot(args.output, [], [], args.version, args.max_pages, 0)
     if args.fixtures:
         for fixture in json.loads(args.fixtures.read_text(encoding='utf-8'))[:args.max_pages]:
             html = (args.fixtures.parent / fixture['html_file']).read_text(encoding='utf-8')
@@ -327,6 +330,7 @@ def main(argv=None):
                     entry['error'] = redact_text(str(exc))
                 entry['diagnostics'] = collector.last_diagnostics
                 inventory.append(entry)
+                save_snapshot(args.output, coverage['collected_pages'], inventory, args.version, args.max_pages, time.monotonic() - started)
                 print(f"{entry['status']}: {url} ({entry.get('content_characters', 0)} text characters, {entry['record_count']} candidates)" + (f" — {entry['error']}" if entry['error'] else ""), flush=True)
         finally:
             collector.close()
@@ -334,6 +338,8 @@ def main(argv=None):
             inventory.append(dict(url=url, status='not_visited_page_limit', record_count=0, error=None))
     summary = write_reports(args.output, records, inventory, coverage,
         dict(product=args.product, version=args.version, cutoff=args.cutoff.isoformat()))
+    progress_path = args.output / 'progress.json'
+    progress_path.write_text(json.dumps(dict(status='finished', captured_pages=summary['collected_pages'], processed_pages=len([s for s in inventory if s['status'] != 'not_visited_page_limit']), elapsed_seconds=round(time.monotonic() - started, 1)), indent=2), encoding='utf-8')
     print(json.dumps(summary, indent=2))
     if args.phase == 'collect':
         return 0 if summary['collected_pages'] else 2
