@@ -9,7 +9,7 @@ from pathlib import Path
 import re
 import socket
 import time
-from urllib.parse import urljoin, urlsplit, urlunsplit
+from urllib.parse import urljoin, urlsplit, urlunsplit, parse_qsl
 from urllib.robotparser import RobotFileParser
 
 import requests
@@ -67,7 +67,21 @@ def now():
 
 def canonical(url):
     p = urlsplit(url)
-    return urlunsplit((p.scheme.lower(), p.netloc.lower(), p.path or '/', p.query, ''))
+    fragment = p.fragment if p.hostname == 'help.salesforce.com' and p.path.rstrip('/') == '/s/issues' else ''
+    return urlunsplit((p.scheme.lower(), p.netloc.lower(), p.path or '/', p.query, fragment))
+
+
+def browser_target(final, requested):
+    destination, original = urlsplit(final), urlsplit(requested)
+    if (original.fragment and destination.hostname == original.hostname == 'help.salesforce.com'
+            and destination.path.rstrip('/') == original.path.rstrip('/') == '/s/issues'):
+        return canonical(urlunsplit(destination._replace(fragment=original.fragment)))
+    return canonical(final)
+
+
+def source_filters(url):
+    return {key: value.split(',') for key, value in parse_qsl(urlsplit(url).fragment)
+            if key.startswith('f[')}
 
 
 def safe_url(url, extra_hosts=()):
@@ -144,6 +158,7 @@ def parse_page(html, url, families):
             evidence_excerpt=excerpt, source_urls=[url], linked_urls=evidence_urls,
             evidence_classification='official_release_entry' if fixed_section and '/support/releases/' in url else 'unverified_candidate',
             resolution_status='fixed_in_release' if fixed_section and '/support/releases/' in url else 'unknown',
+            requested_source_filters=source_filters(url),
             published_at=None, source_updated_at=updated, latest_evidence_at=updated,
             retrieved_at=now(), review_status='needs_review',
         ))
@@ -218,7 +233,10 @@ class Collector:
         final, html = self.get(url)
         if not self.allowed(final):
             raise RuntimeError('Redirect destination disallowed by robots.txt')
+        if urlsplit(url).fragment and source_filters(url) and not self.browser:
+            raise RuntimeError('Hash-based filters require --playwright; HTTP cannot apply them')
         if self.browser:
+            final = browser_target(final, url)
             if self.pw is None:
                 from playwright.sync_api import sync_playwright
                 self.pw = sync_playwright().start()
@@ -278,7 +296,8 @@ class Collector:
                     html = str(rendered)
                 rendered_text = page.locator('body').inner_text(timeout=5000)
                 self.last_diagnostics = dict(render_ready=ready, page_title=page.title(),
-                    visible_characters=len(rendered_text), blocked_requests=blocked[:100],
+                    visible_characters=len(rendered_text), requested_source_filters=source_filters(url),
+                    final_source_filters=source_filters(final), blocked_requests=blocked[:100],
                     failed_requests=failed[:100])
                 if self.diagnostics:
                     self.diagnostics.mkdir(parents=True, exist_ok=True)
@@ -345,7 +364,8 @@ def export(directory, records, coverage):
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument('--family', action='append', default=[], help='Repeat for each family, e.g. 2026.2; omitted means all')
-    parser.add_argument('--url', action='append', help='Override default seed URLs (allowlisted hosts only)')
+    parser.add_argument('--url', action='append', help='Override seeds; quote the complete URL including # filters')
+    parser.add_argument('--url-file', type=Path, help='UTF-8 file with one complete source URL per line')
     parser.add_argument('--max-pages', type=int, default=30)
     parser.add_argument('--depth', type=int, default=1)
     parser.add_argument('--delay', type=float, default=1.5)
@@ -358,7 +378,17 @@ def main():
         parser.error('Require max-pages >= 1, depth >= 0, delay >= 0.5 and timeout >= 1')
     if any(not re.fullmatch(r'20\d{2}\.\d{1,2}', f) for f in args.family):
         parser.error('Families must use YYYY.N format')
-    queue = deque((canonical(u), 0) for u in (args.url or SEEDS))
+    seeds = list(args.url or [])
+    if args.url_file:
+        try:
+            seeds.extend(line.strip() for line in args.url_file.read_text(encoding='utf-8-sig').splitlines() if line.strip())
+        except OSError as exc:
+            parser.error(str(exc))
+        if not seeds:
+            parser.error('URL file is empty')
+    if any(source_filters(u) for u in seeds) and not args.playwright:
+        parser.error('Hash-based source filters require --playwright')
+    queue = deque((canonical(u), 0) for u in (seeds or SEEDS))
     visited, records, coverage = set(), {}, []
     collector = Collector(args.delay, args.timeout, args.playwright, args.output / 'diagnostics' if args.diagnostics else None)
     try:
@@ -378,6 +408,8 @@ def main():
                     records[record['record_id']] = record
                 if depth < args.depth:
                     for link in sorted(links, key=lambda value: (0 if re.search(r'/s/issue(?:\?|/)', value) else 1, value)):
+                        if urlsplit(link).path.rstrip('/') == '/s/issues':
+                            continue  # Do not leave the selected search for an unfiltered index.
                         if re.search(r'/support/releases|/s/issue|/s/article|/questions/|/question/|/incidents/', link, re.I):
                             queue.append((link, depth + 1))
             except Exception as exc:
