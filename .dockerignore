@@ -16,3 +16,5 @@
 !Dockerfile.api
 !Dockerfile.frontend
 !frontend/nginx.conf
+
+!requirements-foundry.txt
