@@ -57,3 +57,11 @@ python -m unittest discover -s tests -v
 ```
 
 Tests cover fixed/affected distinctions, family filtering, dates, URL restrictions, robots handling, and Excel formula injection protection.
+
+### Diagnose an empty browser run
+
+```powershell
+python -m tri --playwright --diagnostics --url "https://help.salesforce.com/s/issues" --max-pages 1 --timeout 45 --output reports-playwright
+```
+
+The browser now waits up to `--timeout` seconds for substantive main/article content instead of a fixed 1.5 seconds. `--diagnostics` saves the rendered HTML, visible text, screenshot and blocked/failed request list in `reports-playwright/diagnostics`. Coverage includes the title, character count, readiness result and diagnostic prefix. These public-page captures may contain source content; review them before sharing. A timeout is diagnostic evidence, not proof that the source has no issues. The allowlist remains enforced: inspect blocked request hosts before considering additional source integrations. No access restrictions are bypassed. Headless mode remains the default for deployment servers.
