@@ -1,0 +1,6 @@
+*
+!tri/
+!tri/*.py
+!requirements.txt
+!requirements-browser.txt
+!Dockerfile
