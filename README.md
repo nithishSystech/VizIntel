@@ -41,7 +41,7 @@ To update an existing installation, run `git pull origin work` and restart both 
 
 Page captures appear while collection is still running. The UI displays sources checked, pages captured and elapsed time. It does not wait for the full crawl to finish.
 
-The entered version is passed to Python. Default sources include public Known Issues with Tableau product facets and the version query, official release indexes and documentation. Numeric version families include discovered patches; exact patches match exactly. No patch lists or release dates from chat are hardcoded.
+The entered version is passed to Python. Phase-one defaults query public Known Issues with Tableau product facets and the entered version, then follow linked issue-detail records. The later analyze phase additionally attempts official release indexes and documentation. Numeric version families include discovered patches; exact patches match exactly. No patch lists or release dates from chat are hardcoded.
 
 A query filter does not prove that all returned content applies to that version. The UI preserves source text and literal version mentions, and reports whether official release links were discovered.
 
@@ -68,7 +68,7 @@ The **POC validation** workflow runs:
 3. A live browser-to-API collection test.
 4. A bounded public-source collection smoke test.
 
-Artifacts include a live UI screenshot, timing proof, collected pages and source errors. The first measured UI test displayed captured Salesforce content in **11.1 seconds** on the GitHub runner; this is not a latency guarantee or proof of version-specific coverage. The baseline validation passed 44 tests and built React. Subsequent changes are checked by the same workflow.
+Artifacts include a live UI screenshot, timing proof, collected pages and source errors. The first measured UI test displayed captured Salesforce content in **11.1 seconds** on the GitHub runner; this is not a latency guarantee or proof of version-specific coverage. Validation passed 45 tests, built React, and displayed five real official issue links for version 2026.2. The later result-card changes and subsequent commits are checked by the same workflow.
 
 ```powershell
 python -m unittest discover -s tests -v
@@ -137,3 +137,12 @@ React is exposed on localhost:5173 and the API on localhost:8004. Generated repo
 The Vite proxy forwards /api to localhost:8004. Set `VIZINTEL_API_TARGET` before starting Vite to change the upstream. In deployment, configure Nginx's API upstream for the independent API service.
 
 The services run locally by default. Add platform authentication and HTTPS before remote/client deployment. Chromium and Playwright versions are pinned together in requirements-browser.txt and Docker images. The older combined viewer remains available after a UI build through `python -m tri.web --reports tableau-results --port 3000`.
+
+
+### Focused phase-one results
+
+The default POC source scope is public Tableau Known Issues and linked issue records. It is shown in the UI and saved in coverage metadata. This is deliberately narrower than comprehensive release research, whose official indexes currently return access errors.
+
+Known Issues search results are displayed as structured cards with original title, official issue URL, issue reference and numeric versions literally mentioned in the title. Unknown descriptions/statuses are not filled in. An official issue listing is distinct from independently verified affected/fixed versions or a confirmed community match.
+
+The live test now uses the default API source selection, asserts actual issue cards are visible for 2026.2, switches the input to 2026.3, and checks that the source query changes dynamically. Proof artifacts contain screenshots for both versions. A query with no matching results must be reported honestly; do not manufacture records for a demo.
