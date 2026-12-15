@@ -7,11 +7,12 @@ import json
 import os
 from pathlib import Path
 import re
-from urllib.parse import urlsplit
+from urllib.parse import urlsplit, urljoin
 
 from bs4 import BeautifulSoup
 import requests
 
+from .verification import match_official_evidence
 from .scraper import Collector, SEEDS, HOSTS, VERSION, canonical, export, now, redact_text
 
 CATEGORIES = {
@@ -72,6 +73,8 @@ def extract(html, url, product, version, cutoff):
         label = heading.get_text(' ', strip=True) if heading else title
         context = label + ' ' + excerpt
         categories = [key for key, pattern in CATEGORIES.items() if re.search(pattern, context, re.I)]
+        if source_type(url) == 'Community' and re.search(r'issue|error|failure|fails|crash|bug|workaround|defect', context, re.I):
+            categories = ['Known issues'] + [c for c in categories if c != 'Known issues']
         if not categories:
             continue
         local_versions = set(VERSION.findall(context))
@@ -106,6 +109,8 @@ def extract(html, url, product, version, cutoff):
             release_date=published if re.search(r'release date|released on', excerpt, re.I) else None,
             version_build_numbers=sorted(explicit), limitations=limitations, dependencies=[],
             source_url=url, source_excerpt=excerpt, source_type=source_type(url), evidence=[evidence],
+            external_issue_ids=re.findall(r'\bW-\d{5,}\b', context, re.I),
+            referenced_issue_urls=[urljoin(url, a['href']) for a in node.select('a[href]')],
             latest_evidence_at=None, verification_status='Unverified', release_relevance='explicit' if relevant else 'unconfirmed',
             verification_notes=[], conflicts=[], review_status='needs_review')
         # Verification applies only to the literal extracted claim, never missing fields.
@@ -127,7 +132,7 @@ def consolidate(records):
     """Merge identical claims, retain different claims, flag concrete conflicts."""
     merged = {}
     for record in records:
-        key = (record['product'], record['version'], tuple(record['supported_products']),
+        key = (record['product'], record['version'], record.get('source_type'), tuple(record['supported_products']),
                re.sub(r'\s+', ' ', record['description']).strip().casefold())
         if key not in merged:
             merged[key] = record
@@ -177,7 +182,7 @@ def discover_brave(search_queries, limit=3):
 
 def write_reports(output, records, inventory, coverage, target):
     output.mkdir(parents=True, exist_ok=True)
-    records = consolidate(records)
+    records = match_official_evidence(consolidate(records))
     export(output, records, inventory)
     # Reuse safe Excel cell serialization; its generic filenames are renamed.
     (output / 'issues.json').replace(output / 'research.json')
@@ -191,6 +196,8 @@ def write_reports(output, records, inventory, coverage, target):
         release_related_candidates=len(eligible), missing_categories=missing,
         verified_claims=sum(r['verification_status'] == 'Verified' for r in eligible),
         unresolved_claims=sum(r['verification_status'] != 'Verified' for r in records),
+        user_reported_issues=sum(r.get('issue_origin') == 'user_reported' for r in records),
+        officially_matched_reports=sum(r.get('tableau_confirmation', {}).get('status') == 'official_match' for r in records),
         source_failures=sum(s['status'] == 'failed' for s in inventory),
         completeness='bounded research; category coverage is not proof of exhaustive discovery')
     (output / 'coverage-summary.json').write_text(json.dumps(summary, indent=2), encoding='utf-8')
