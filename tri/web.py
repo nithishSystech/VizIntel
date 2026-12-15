@@ -97,7 +97,8 @@ class Jobs:
                     self.active = None
 
 class Handler(SimpleHTTPRequestHandler):
-    def __init__(self, *args, reports, assets, jobs=None, **kwargs):
+    def __init__(self, *args, reports, assets, jobs=None, api_only=False, **kwargs):
+        self.api_only = api_only
         self.jobs = jobs
         self.reports, self.assets = reports.resolve(), assets.resolve()
         super().__init__(*args, directory=str(self.assets), **kwargs)
@@ -137,6 +138,9 @@ class Handler(SimpleHTTPRequestHandler):
 
     def do_GET(self):
         path = unquote(urlsplit(self.path).path)
+        if path == '/api/health':
+            self.json_response(200, {'status': 'ok', 'service': 'vizintel-api'})
+            return
         if path.startswith('/api/research/') and self.jobs:
             parts = path.split('/')
             identifier = parts[3] if len(parts) > 3 else ''
@@ -168,6 +172,9 @@ class Handler(SimpleHTTPRequestHandler):
             self.end_headers()
             self.wfile.write(file.read_bytes())
             return
+        if self.api_only:
+            self.json_response(404, {'error': 'API only. Open the React frontend separately.'})
+            return
         file = (self.assets / path.lstrip('/')).resolve()
         if path == '/':
             file = self.assets / 'index.html'
@@ -183,8 +190,9 @@ class Handler(SimpleHTTPRequestHandler):
         self.send_error(404)
 
 
-def main():
+def main(argv=None):
     parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument('--api-only', action='store_true', help='Run API without requiring or serving React assets')
     parser.add_argument('--source-url-file', type=Path, help='Server-controlled source URL list for new research jobs')
     parser.add_argument('--max-pages', type=int, default=30)
     parser.add_argument('--job-timeout', type=int, default=1800)
@@ -192,8 +200,8 @@ def main():
     parser.add_argument('--assets', type=Path, default=Path(__file__).resolve().parent.parent / 'frontend' / 'dist')
     parser.add_argument('--host', default='127.0.0.1')
     parser.add_argument('--port', type=int, default=3000)
-    args = parser.parse_args()
-    if not (args.assets / 'index.html').is_file():
+    args = parser.parse_args(argv)
+    if not args.api_only and not (args.assets / 'index.html').is_file():
         parser.error('Build the React UI first: cd frontend; npm install; npm run build')
     if args.max_pages < 1 or args.max_pages > 100 or args.job_timeout < 1:
         parser.error('max-pages must be 1–100; job-timeout must be positive')
@@ -201,8 +209,8 @@ def main():
         parser.error('Source URL file does not exist')
     args.reports.mkdir(parents=True, exist_ok=True)
     jobs = Jobs(args.reports, args.source_url_file, args.max_pages, args.job_timeout)
-    server = ThreadingHTTPServer((args.host,args.port),partial(Handler,reports=args.reports,assets=args.assets,jobs=jobs))
-    print(f'VizIntel UI: http://{args.host}:{args.port} · reports: {args.reports.resolve()}',flush=True)
+    server = ThreadingHTTPServer((args.host,args.port),partial(Handler,reports=args.reports,assets=args.assets,jobs=jobs,api_only=args.api_only))
+    print(f'VizIntel {"API" if args.api_only else "UI + API"}: http://{args.host}:{args.port} · reports: {args.reports.resolve()}',flush=True)
     try:
         server.serve_forever()
     except KeyboardInterrupt:
