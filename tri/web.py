@@ -12,16 +12,17 @@ from http.server import SimpleHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 from urllib.parse import unquote, urlsplit
 
-REPORTS = {'pages.json','research.json','issues.json','coverage-summary.json','sources.json','coverage.json',
+REPORTS = {'progress.json','pages.json','research.json','issues.json','coverage-summary.json','sources.json','coverage.json',
            'report.md','upgrade-checklist.md','comparison.xlsx','report.xlsx'}
 
 
 class Jobs:
     """One worker per server; immutable per-run output directories."""
-    def __init__(self, reports, source_file=None, max_pages=30, timeout=1800, runner=None, phase='collect'):
+    def __init__(self, reports, source_file=None, max_pages=8, timeout=180, runner=None, phase='collect', source_timeout=12):
         if phase not in ('collect', 'analyze'):
             raise ValueError('Unknown research phase')
         self.phase = phase
+        self.source_timeout = source_timeout
         self.root = (reports / 'runs').resolve()
         self.root.mkdir(parents=True, exist_ok=True)
         self.source_file = source_file.resolve() if source_file else None
@@ -43,6 +44,12 @@ class Jobs:
             with log.open('rb') as handle:
                 handle.seek(max(0, log.stat().st_size - 6000))
                 result['log_tail'] = handle.read().decode('utf-8', errors='replace')
+        progress_path = path.parent / 'progress.json'
+        if progress_path.is_file():
+            try:
+                result['progress'] = json.loads(progress_path.read_text(encoding='utf-8'))
+            except (OSError, ValueError):
+                pass
         return result
 
     def save(self, job):
@@ -78,7 +85,7 @@ class Jobs:
             self.save(job)
             command = [sys.executable, '-u', '-m', 'tri', 'research', '--version', job['version'],
                        '--playwright', '--diagnostics', '--max-pages', str(self.max_pages),
-                       '--phase', self.phase, '--output', str(folder)]
+                       '--timeout', str(self.source_timeout), '--phase', self.phase, '--output', str(folder)]
             if self.source_file:
                 command += ['--url-file', str(self.source_file)]
             with (folder / 'run.log').open('w', encoding='utf-8') as log:
@@ -155,7 +162,7 @@ class Handler(SimpleHTTPRequestHandler):
             if len(parts) == 4:
                 self.json_response(200, job)
                 return
-            if len(parts) == 6 and parts[4] == 'reports' and job['status'] in ('completed', 'no_evidence'):
+            if len(parts) == 6 and parts[4] == 'reports' and (job['status'] in ('completed', 'no_evidence') or parts[5] in ('pages.json','sources.json','progress.json')):
                 self.reports = self.jobs.root / identifier
                 path = '/api/reports/' + parts[5]
             else:
@@ -198,8 +205,9 @@ def main(argv=None):
     parser.add_argument('--phase', choices=['collect','analyze'], default='collect')
     parser.add_argument('--api-only', action='store_true', help='Run API without requiring or serving React assets')
     parser.add_argument('--source-url-file', type=Path, help='Server-controlled source URL list for new research jobs')
-    parser.add_argument('--max-pages', type=int, default=30)
-    parser.add_argument('--job-timeout', type=int, default=1800)
+    parser.add_argument('--max-pages', type=int, default=8)
+    parser.add_argument('--job-timeout', type=int, default=180)
+    parser.add_argument('--source-timeout', type=int, default=12)
     parser.add_argument('--reports', type=Path, default=Path('tableau-results'))
     parser.add_argument('--assets', type=Path, default=Path(__file__).resolve().parent.parent / 'frontend' / 'dist')
     parser.add_argument('--host', default='127.0.0.1')
@@ -207,12 +215,12 @@ def main(argv=None):
     args = parser.parse_args(argv)
     if not args.api_only and not (args.assets / 'index.html').is_file():
         parser.error('Build the React UI first: cd frontend; npm install; npm run build')
-    if args.max_pages < 1 or args.max_pages > 100 or args.job_timeout < 1:
+    if args.max_pages < 1 or args.max_pages > 100 or args.job_timeout < 1 or not 1 <= args.source_timeout <= 60:
         parser.error('max-pages must be 1–100; job-timeout must be positive')
     if args.source_url_file and not args.source_url_file.is_file():
         parser.error('Source URL file does not exist')
     args.reports.mkdir(parents=True, exist_ok=True)
-    jobs = Jobs(args.reports, args.source_url_file, args.max_pages, args.job_timeout, phase=args.phase)
+    jobs = Jobs(args.reports, args.source_url_file, args.max_pages, args.job_timeout, phase=args.phase, source_timeout=args.source_timeout)
     server = ThreadingHTTPServer((args.host,args.port),partial(Handler,reports=args.reports,assets=args.assets,jobs=jobs,api_only=args.api_only))
     print(f'VizIntel {"API" if args.api_only else "UI + API"}: http://{args.host}:{args.port} · reports: {args.reports.resolve()}',flush=True)
     try:
