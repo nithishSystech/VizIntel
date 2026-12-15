@@ -1,0 +1,2 @@
+# VizIntel
+Visualization platform intelligence
