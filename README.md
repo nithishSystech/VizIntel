@@ -243,3 +243,14 @@ Default research now attempts version-specific Desktop, Server and Prep release 
 A separate parser reads short official release-table rows and explicitly labelled release-date fields, including English month dates. It preserves maintenance versions and product associations. Unlabelled dates and last-update columns are not promoted to release dates; future dates outside the research cutoff remain unconfirmed. No dates from chat or search snippets are hardcoded.
 
 Source access errors (including robots 403 responses) still stop collection. Seeing information in a normal browser does not establish automated access from the worker. Inspect the latest run's `sources.json` and `run.log` when the UI shows source problems. These parser changes and `tests/test_releases.py` were prepared while Cloud execution was unavailable; the new tests and live extraction still require validation.
+
+
+## Dynamic release discovery (replaces generated candidate URLs)
+
+The entered version is passed unchanged from React to the API and the research worker. The worker now starts at official release indexes and follows actual discovered release links. It no longer generates Desktop/Server/Prep release URLs by inserting the input. Families include discovered patches (`2026.2` includes `2026.2.1`); exact patches use their own numeric boundary (`2026.2.5` does not match `2026.2.50`). No list of supported release versions is hardcoded.
+
+`coverage-summary.json` and the UI show `version_discovery`: `discovered`, `not_observed_in_visited_pages`, or `unable_to_verify`. The latter two do not declare the version invalid or nonexistent; index access, pagination and crawl limits can prevent discovery. Observed versions and matched product-specific links are retained. Explicit source URL lists remain supported and constrain the starting scope. The old version-specific candidate URL behavior described earlier in this README is superseded by this index-first workflow.
+
+Failure lines in the research log now include their actual error message instead of just `failed`. This does not bypass access denials. A failed index must be resolved before complete release discovery can be claimed.
+
+New discovery tests and the frontend build still require execution: these changes were prepared through the GitHub connection while the Cloud workspace was unavailable.
