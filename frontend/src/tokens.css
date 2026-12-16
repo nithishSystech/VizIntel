@@ -1,0 +1,126 @@
+/* VizIntel design tokens — Futuristic, professional type (+ Aurora light field on the welcome stage only).
+   Metaphor: release radar on a smoked-glass instrument panel. Accent = mint "ion" signal,
+   used only for live / active / primary things (≤10% of pixels).
+   Light values first so ultimate-ui/scripts/contrast.mjs can read them; dark is the default theme
+   (index.html sets data-theme="dark" unless the visitor picked light). */
+
+:root {
+  color-scheme: light dark;
+
+  /* colour roles — light */
+  --bg: #eef2f1;
+  --surface: #f9fbfa;
+  --surface-2: #e1e8e6;
+  --ink: #0b1513;
+  --ink-muted: #4a5a56;
+  --line: #0b151317;
+  --line-strong: #6f7f7b;
+  --accent: #00795a;
+  --accent-ink: #ffffff;
+  --focus: #00795a;
+  --ok: #2c6e1c;
+  --warn: #8a5700;
+  --danger: #b3261e;
+  --info: #1f5aa8;
+  --scrim: color-mix(in oklch, var(--bg) 80%, transparent);
+  --glow: color-mix(in oklch, var(--accent) 22%, transparent);
+  --field-a: #b8e9d6;
+  --field-b: #cfe3f0;
+
+  /* typography */
+  --font-display: "IBM Plex Sans Variable", "Segoe UI", ui-sans-serif, system-ui, sans-serif;
+  --font-text: "IBM Plex Sans Variable", "Segoe UI", ui-sans-serif, system-ui, sans-serif;
+  --font-mono: "IBM Plex Mono", ui-monospace, SFMono-Regular, Consolas, monospace;
+  --text-display: clamp(2.1rem, 1.2rem + 2.6vw, 3.25rem);
+  --text-h1: clamp(1.5rem, 1.1rem + 1vw, 1.9rem);
+  --text-h2: 1.25rem;
+  --text-h3: 1.0625rem;
+  --text-body: 1rem;
+  --text-small: .875rem;
+  --text-label: .8125rem;
+  --text-micro: .75rem;
+  --leading-display: 1.08;
+  --leading-heading: 1.2;
+  --leading-body: 1.65;
+  --measure: 70ch;
+
+  /* spacing (4px scale) */
+  --space-1: .25rem;  --space-2: .5rem;  --space-3: .75rem; --space-4: 1rem;
+  --space-5: 1.5rem;  --space-6: 2rem;   --space-7: 3rem;   --space-8: 4rem;
+  --space-9: 6rem;
+  --gutter: clamp(1rem, 2.4vw, 2rem);
+  --rail-w: 17.5rem;
+  --feed-max: 52rem;
+
+  /* shape: razor containers, softer controls, one chamfered signature panel */
+  --radius-control: 6px;
+  --radius-surface: 3px;
+  --radius-pill: 9999px;
+  --chamfer: 14px;
+
+  /* elevation — floating UI only */
+  --shadow-1: 0 1px 2px color-mix(in oklch, var(--ink) 8%, transparent);
+  --shadow-2: 0 8px 24px color-mix(in oklch, var(--ink) 14%, transparent), 0 2px 6px color-mix(in oklch, var(--ink) 10%, transparent);
+
+  /* motion (ultimate-ui motion-system: crisp temperament) */
+  --dur-instant: 90ms;
+  --dur-fast: 160ms;
+  --dur-base: 280ms;
+  --dur-slow: 480ms;
+  --dur-epic: 900ms;
+  --stagger: 60ms;
+  --ease-out: cubic-bezier(.22, 1, .36, 1);
+  --ease-in-out: cubic-bezier(.65, 0, .35, 1);
+  --ease-in: cubic-bezier(.55, 0, 1, .45);
+  --rise: 10px;
+
+  /* layers + targets */
+  --z-sticky: 20; --z-overlay: 40; --z-toast: 60;
+  --target-min: 44px;
+}
+
+/* colour roles — dark (explicit choice; the default) */
+[data-theme="dark"] {
+  --bg: #070a0b;
+  --surface: #0d1315;
+  --surface-2: #141c1f;
+  --ink: #e4efec;
+  --ink-muted: #93a6a1;
+  --line: #e4efec17;
+  --line-strong: #5d706c;
+  --accent: #5cf2c0;
+  --accent-ink: #03140e;
+  --focus: #5cf2c0;
+  --ok: #a3e27e;
+  --warn: #f5c46b;
+  --danger: #ff8a80;
+  --info: #8ec5ff;
+  --field-a: #0b3b30;
+  --field-b: #0b2633;
+}
+
+/* colour roles — dark (system preference, unless the visitor picked light) */
+@media (prefers-color-scheme: dark) {
+  :root:not([data-theme="light"]) {
+    --bg: #070a0b;
+    --surface: #0d1315;
+    --surface-2: #141c1f;
+    --ink: #e4efec;
+    --ink-muted: #93a6a1;
+    --line: #e4efec17;
+    --line-strong: #5d706c;
+    --accent: #5cf2c0;
+    --accent-ink: #03140e;
+    --focus: #5cf2c0;
+    --ok: #a3e27e;
+    --warn: #f5c46b;
+    --danger: #ff8a80;
+    --info: #8ec5ff;
+    --field-a: #0b3b30;
+    --field-b: #0b2633;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  :root { --rise: 0px; --dur-slow: 200ms; --dur-epic: 200ms; --stagger: 0ms; }
+}

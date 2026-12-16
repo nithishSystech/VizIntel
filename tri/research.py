@@ -14,6 +14,7 @@ from bs4 import BeautifulSoup
 import requests
 
 from .verification import match_official_evidence
+from .releases import release_feature_targets
 from .capture import capture_page, save_snapshot
 from .releases import extract_release_records, release_indexes, discover_release_links, version_matches, known_issues_target
 from .scraper import Collector, SEEDS, HOSTS, VERSION, canonical, export, now, redact_text
@@ -291,7 +292,7 @@ def main(argv=None):
         if args.search == 'brave':
             found, coverage['discovery'] = discover_brave(plan)
             seeds.extend(found)
-        defaults = [known_issues_target(args.version)]
+        defaults = [known_issues_target(args.version)] + release_feature_targets(args.version)
         if args.phase == 'analyze':
             defaults += release_indexes() + EXTRA_SEEDS[:2] + [u for u in SEEDS if urlsplit(u).path.rstrip('/') != '/s/issues'] + EXTRA_SEEDS[2:]
         coverage['source_scope'] = 'explicit_source_list' if seeds else 'public_tableau_known_issues' if args.phase == 'collect' else 'comprehensive_discovery'

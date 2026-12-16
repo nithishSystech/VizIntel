@@ -2,16 +2,20 @@
 import argparse
 from datetime import datetime, timezone
 import json
+import os
 import re
 import subprocess
 import sys
+import time
 from threading import Lock, Thread
 import uuid
 from functools import partial
 from http.server import SimpleHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 from urllib.parse import unquote, urlsplit
-from .foundry import SummaryJobs, SummaryError, configuration_status
+from . import auth
+from .foundry import (SummaryJobs, SummaryError, agent_chat, community_pulse, community_topic, configuration_status,
+                      is_out_of_scope, maintenance_releases)
 
 REPORTS = {'ai-summary.json','ai-summary-state.json','progress.json','pages.json','research.json','issues.json','coverage-summary.json','sources.json','coverage.json',
            'report.md','upgrade-checklist.md','comparison.xlsx','report.xlsx'}
@@ -35,7 +39,14 @@ class Jobs:
         if not re.fullmatch(r'[a-f0-9]{32}', identifier):
             raise FileNotFoundError()
         path = self.root / identifier / 'job.json'
-        result = json.loads(path.read_text(encoding='utf-8'))
+        for attempt in range(50):  # On Windows the read is denied for a moment while save() swaps the file in.
+            try:
+                result = json.loads(path.read_text(encoding='utf-8'))
+                break
+            except PermissionError:
+                if attempt == 49:
+                    raise
+                time.sleep(0.02)
         with self.lock:
             active = self.active
         if result['status'] in ('queued', 'running') and active != identifier:
@@ -57,7 +68,15 @@ class Jobs:
         path = self.root / job['id'] / 'job.json'
         temporary = path.with_suffix('.tmp')
         temporary.write_text(json.dumps(job, indent=2), encoding='utf-8')
-        temporary.replace(path)
+        # On Windows, replace() is denied while a concurrent get() poll has job.json open; retry briefly.
+        for attempt in range(50):
+            try:
+                temporary.replace(path)
+                return
+            except PermissionError:
+                if attempt == 49:
+                    raise
+                time.sleep(0.02)
 
     def start(self, version):
         if not isinstance(version, str) or not re.fullmatch(r'20\d{2}\.\d{1,2}(?:\.\d{1,3})?', version):
@@ -125,8 +144,16 @@ class Handler(SimpleHTTPRequestHandler):
         self.wfile.write(body)
 
     def do_POST(self):
-        summary_route = re.fullmatch(r'/api/research/([a-f0-9]{32})/summary', urlsplit(self.path).path)
-        if (urlsplit(self.path).path != '/api/research' and not summary_route) or self.jobs is None:
+        path = urlsplit(self.path).path
+        if auth.handle(self, 'POST', path) or auth.blocked(self, path):
+            return
+        summary_route = re.fullmatch(r'/api/research/([a-f0-9]{32})/summary', path)
+        ask_route = re.fullmatch(r'/api/research/([a-f0-9]{32})/ask', path)
+        agent_chat_route = path == '/api/agent/chat'
+        releases_route = path == '/api/agent/releases'
+        community_route = path == '/api/agent/community'
+        if (path != '/api/research' and not summary_route and not ask_route and not agent_chat_route and not releases_route
+                and not community_route) or self.jobs is None:
             self.json_response(404, {'error': 'Endpoint not found'})
             return
         origin = self.headers.get('Origin')
@@ -135,11 +162,99 @@ class Handler(SimpleHTTPRequestHandler):
             return
         try:
             length = int(self.headers.get('Content-Length', '0'))
-            if length <= 0 or length > 4096:
+            if length <= 0 or length > 16384:
                 raise ValueError('Invalid request size')
             if self.headers.get_content_type() != 'application/json':
                 raise ValueError('Use Content-Type: application/json')
             body = json.loads(self.rfile.read(length))
+            if releases_route:
+                ver = body.get('version') if isinstance(body, dict) and not set(body) - {'version'} else None
+                if not isinstance(ver, str) or not re.fullmatch(r'20\d{2}\.\d{1,2}(?:\.\d{1,3})?', ver.strip()):
+                    raise ValueError('Enter a valid Tableau version such as 2026.3 or 2026.3.1.')
+                try:
+                    result = maintenance_releases(ver.strip())
+                except SummaryError as exc:
+                    self.json_response(400, {'error': str(exc)})
+                    return
+                except Exception:
+                    self.json_response(502, {'error': 'Could not check maintenance releases right now.'})
+                    return
+                self.json_response(200, result)
+                return
+            if community_route:
+                if not isinstance(body, dict) or set(body) - {'version', 'question'}:
+                    raise ValueError('Community request accepts only version and question')
+                ver, q = body.get('version'), body.get('question', '')
+                if not isinstance(ver, str) or not re.fullmatch(r'20\d{2}\.\d{1,2}(?:\.\d{1,3})?', ver.strip()):
+                    raise ValueError('Enter a valid Tableau version such as 2026.3 or 2026.3.1.')
+                if not isinstance(q, str) or len(q) > 1000:
+                    raise ValueError('Invalid question')
+                if is_out_of_scope(q):
+                    self.json_response(400, {'error': 'Outside VizIntel scope.'})
+                    return
+                try:
+                    result = community_pulse(ver.strip(), community_topic(q))
+                except SummaryError as exc:
+                    self.json_response(400, {'error': str(exc)})
+                    return
+                except Exception:
+                    self.json_response(502, {'error': 'Could not check community sources right now.'})
+                    return
+                self.json_response(200, result)
+                return
+            if agent_chat_route:
+                if not isinstance(body, dict) or set(body) - {'version', 'question', 'history', 'previous_response_id'}:
+                    raise ValueError('Agent chat accepts only version, question, history, and previous_response_id')
+                ver = body.get('version')
+                if not isinstance(ver, str) or not re.fullmatch(r'20\d{2}\.\d{1,2}(?:\.\d{1,3})?', ver.strip()):
+                    raise ValueError('Enter a valid Tableau version such as 2026.3 or 2026.3.1.')
+                q = body.get('question', '')
+                if not isinstance(q, str) or len(q) > 1000:
+                    raise ValueError('Invalid question')
+                hist = body.get('history')
+                if hist is not None and not isinstance(hist, list):
+                    raise ValueError('Invalid history')
+                prev_id = body.get('previous_response_id')
+                if prev_id is not None and not isinstance(prev_id, str):
+                    raise ValueError('Invalid previous_response_id')
+                try:
+                    result = agent_chat(ver.strip(), question=q, history=hist, previous_response_id=prev_id)
+                except SummaryError as exc:
+                    self.json_response(400, {'error': str(exc)})
+                    return
+                except Exception:
+                    self.json_response(502, {'error': 'Foundry agent request failed. Check Azure sign-in, project access, and agent configuration.'})
+                    return
+                self.json_response(200, result)
+                return
+            if ask_route:
+                if not self.summaries:
+                    self.json_response(503, {'error': 'Summary service is not available'})
+                    return
+                if not isinstance(body, dict) or set(body) - {'question', 'category', 'context', 'sub_version', 'history'}:
+                    raise ValueError('Ask request accepts only question, category, context, sub_version, and history')
+                question = body.get('question')
+                if not isinstance(question, str) or not question.strip() or len(question.strip()) > 1000:
+                    raise ValueError('Enter a question (1 to 1000 characters).')
+                category = body.get('category')
+                context = body.get('context')
+                sub_version = body.get('sub_version')
+                history = body.get('history')
+                if category is not None and not isinstance(category, str):
+                    raise ValueError('Invalid category')
+                if context is not None and not isinstance(context, str):
+                    raise ValueError('Invalid context')
+                if sub_version is not None and not isinstance(sub_version, str):
+                    raise ValueError('Invalid sub_version')
+                if history is not None and not isinstance(history, list):
+                    raise ValueError('Invalid history')
+                try:
+                    answer = self.summaries.ask(ask_route.group(1), question.strip(), category=category, context=context, sub_version=sub_version, history=history)
+                except ValueError as exc:
+                    self.json_response(400, {'error': str(exc)})
+                    return
+                self.json_response(200, answer)
+                return
             if summary_route:
                 if not self.summaries:
                     self.json_response(503, {'error': 'Summary service is not available'})
@@ -162,6 +277,11 @@ class Handler(SimpleHTTPRequestHandler):
 
     def do_GET(self):
         path = unquote(urlsplit(self.path).path)
+        if path == '/health':                      # WizarD checks this after every rollout; no Azure or sign-in needed
+            self.json_response(200, {'status': 'ok', 'timestamp': datetime.now(timezone.utc).isoformat()})
+            return
+        if auth.handle(self, 'GET', path) or auth.blocked(self, path):
+            return
         if path == '/api/foundry':
             self.json_response(200, configuration_status())
             return
@@ -209,13 +329,31 @@ class Handler(SimpleHTTPRequestHandler):
         if self.api_only:
             self.json_response(404, {'error': 'API only. Open the React frontend separately.'})
             return
+        if path.startswith('/api/'):
+            self.json_response(404, {'error': 'Endpoint not found'})
+            return
         file = (self.assets / path.lstrip('/')).resolve()
-        if path == '/':
-            file = self.assets / 'index.html'
+        if path == '/' or path == '/index.html' or (not file.suffix and not file.is_file()):
+            self.send_index()                      # the app is one page; unknown page paths load it too
+            return
         if not file.is_relative_to(self.assets) or not file.is_file():
             self.send_error(404)
             return
         super().do_GET()
+
+    def send_index(self):
+        # Asset and page links are relative; <base> points them at the WizarD prefix (APP_BASE_PATH) when there is one.
+        html = (self.assets / 'index.html').read_text(encoding='utf-8')
+        base = auth.settings()['base_path']
+        html = html.replace('<head>', f'<head>\n  <base href="{base}/"/>', 1)
+        body = html.encode('utf-8')
+        self.send_response(200)
+        self.send_header('Content-Type', 'text/html; charset=utf-8')
+        self.send_header('Cache-Control', 'no-store')
+        self.send_header('X-Content-Type-Options', 'nosniff')
+        self.send_header('Content-Length', str(len(body)))
+        self.end_headers()
+        self.wfile.write(body)
 
     def do_HEAD(self):
         self.send_error(405)
@@ -234,8 +372,8 @@ def main(argv=None):
     parser.add_argument('--source-timeout', type=int, default=12)
     parser.add_argument('--reports', type=Path, default=Path('tableau-results'))
     parser.add_argument('--assets', type=Path, default=Path(__file__).resolve().parent.parent / 'frontend' / 'dist')
-    parser.add_argument('--host', default='127.0.0.1')
-    parser.add_argument('--port', type=int, default=3000)
+    parser.add_argument('--host', default=os.getenv('HOST', '127.0.0.1'))
+    parser.add_argument('--port', type=int, default=int(os.getenv('PORT', '3000')))
     args = parser.parse_args(argv)
     if not args.api_only and not (args.assets / 'index.html').is_file():
         parser.error('Build the React UI first: cd frontend; npm install; npm run build')
@@ -244,6 +382,9 @@ def main(argv=None):
     if args.source_url_file and not args.source_url_file.is_file():
         parser.error('Source URL file does not exist')
     args.reports.mkdir(parents=True, exist_ok=True)
+    cfg = auth.settings()
+    if cfg['enabled'] and auth.missing_settings(cfg):
+        print('Sign-in is on but not configured; missing: ' + ', '.join(auth.missing_settings(cfg)), flush=True)
     jobs = Jobs(args.reports, args.source_url_file, args.max_pages, args.job_timeout, phase=args.phase, source_timeout=args.source_timeout)
     summaries = SummaryJobs(jobs.root)
     server = ThreadingHTTPServer((args.host,args.port),partial(Handler,reports=args.reports,assets=args.assets,jobs=jobs,api_only=args.api_only,summaries=summaries))

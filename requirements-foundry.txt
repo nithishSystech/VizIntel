@@ -1,5 +1,6 @@
 -r requirements.txt
 azure-identity>=1.19,<2
+msal>=1.30,<2
 azure-ai-projects==2.0.0
 azure-ai-agents>=1.1,<2
 python-dotenv>=1.0,<2

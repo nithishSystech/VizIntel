@@ -1,20 +1,14 @@
+# Only what the image needs; never .env, data or build output.
 *
+!Dockerfile
+!requirements.txt
+!requirements-foundry.txt
 !tri/
 !tri/*.py
-!requirements.txt
-!requirements-browser.txt
-!Dockerfile
 !frontend/
 !frontend/package.json
 !frontend/package-lock.json
 !frontend/index.html
-!frontend/src/
-!frontend/src/*
-!Dockerfile.ui
-
 !frontend/vite.config.js
-!Dockerfile.api
-!Dockerfile.frontend
-!frontend/nginx.conf
-
-!requirements-foundry.txt
+!frontend/src/
+!frontend/src/**

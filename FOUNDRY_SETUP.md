@@ -34,7 +34,7 @@ If your View code example uses a different endpoint/protocol, share a redacted e
 ## 3. Configure the backend
 
 ```powershell
-Copy-Item foundry.env.example .env
+Copy-Item .env.example .env
 ```
 
 Edit **.env in the repository root**, selecting only one mode.
@@ -149,3 +149,16 @@ Only a completed collection run is accepted. Summary work is asynchronous and do
 ## Validation boundary
 
 Automated tests mock Azure calls. They verify JSON/citation validation, asynchronous API wiring, caching and React rendering, not access to your private Foundry project. Live validation requires your actual endpoint, existing agent identifier and authorized Azure identity. No secret or actual Foundry project call is required in CI.
+
+## Open-web report: gathered in Foundry
+
+The backend only calls the `vizintel` agent. Every source in the open-web report is gathered by the agent's own tools in
+Microsoft Foundry, one request per source, all at once:
+
+- Foundry web search: Trailblazer Tableau Community, Salesforce Known Issues, independent blogs and forums, YouTube and
+  public social posts, Reddit (Foundry's web search currently returns no Reddit pages).
+- Stack Overflow and GitHub: OpenAPI tools on agent version 19 (anonymous, read-only search endpoints).
+- Tableau release notes: covered by the official briefing. Slack and Discord: not connected (need workspace permission).
+
+Use `FOUNDRY_AGENT_VERSION=19` (or later) so the agent has the Stack Overflow and GitHub tools. Reddit's API needs a
+signed-in app; to add it, register a Reddit app and add a Foundry tool for it (not a backend change).

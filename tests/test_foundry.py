@@ -46,7 +46,8 @@ class FoundryTests(unittest.TestCase):
         self.assertLessEqual(sum(len(s['text']) for s in sources),60000)
         self.assertLessEqual(len(sources),20)
 
-    def test_configuration_modes_and_missing_settings(self):
+    @patch('dotenv.load_dotenv')  # keep a developer's real .env out of this test
+    def test_configuration_modes_and_missing_settings(self, _load_dotenv):
         endpoint='https://example.services.ai.azure.com/api/projects/demo'
         with patch.dict(os.environ,{},clear=True):
             self.assertFalse(configuration_status()['configured'])

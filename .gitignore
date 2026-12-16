@@ -1,10 +1,31 @@
+# Secrets
+.env
+.env.*
+!.env.example
+
+# Python
 .venv/
 __pycache__/
 *.pyc
-reports/
-work/
-research-reports/
-*-check/
-.env
+
+# Frontend
 frontend/node_modules/
 frontend/dist/
+
+# Local data and test output
+tableau-results/
+reports/
+reports-playwright/
+research-reports/
+work/
+data/
+*-check/
+
+# Local tools and scratch
+.claude/
+CHAT_SUMMARY.md
+ultimate-ui*/
+
+# Reference guides from other WizarD apps (kept locally)
+WIZARD_DEPLOYMENT_GUIDE.md
+AZURE_ENTRA_ID_AND_WIZARD_SSO_SETUP_GUIDE.md

@@ -55,6 +55,21 @@ def release_indexes():
             'https://www.tableau.com/support/releases/server']
 
 
+def release_feature_targets(version):
+    parts = version.split('.')
+    if len(parts) < 2:
+        return []
+    family = f'{parts[0]}.{parts[1]}'
+    slug = f'{parts[0]}-{parts[1]}'
+    return [
+        f'https://www.tableau.com/{slug}-features',
+        f'https://www.tableau.com/support/releases/desktop/{family}',
+        f'https://www.tableau.com/support/releases/server/{family}',
+        f'https://www.tableau.com/support/releases/prep/{family}',
+        'https://www.tableau.com/support/releases/online',
+    ]
+
+
 def discover_release_links(html, source_url, requested_version=None):
     """Only return links actually present on a collected official page."""
     if urlsplit(source_url).hostname != 'www.tableau.com':
