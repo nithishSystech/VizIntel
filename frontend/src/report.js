@@ -56,7 +56,7 @@ function briefSection(sec, reg, where) {
     const n = reg.add(i.url, i.title, 'trusted', '', where);
     const action = i.note ? esc(i.note) : '<span class="muted">—</span>';
     return `<tr><td class="strong">${esc(i.title)}${refMark(n)}</td><td>${esc(i.detail)}</td><td>${tag(i.tag)}</td>
-      <td class="mono">${esc(i.ref) || '<span class="muted">—</span>'}</td><td>${action}</td></tr>`;
+      <td class="mono">${esc(String(i.ref || '').replace(/[\s,;/|]+$/, '')) || '<span class="muted">—</span>'}</td><td>${action}</td></tr>`;
   }).join('');
   return `<section class="block">
     <h4>${esc(sec.title)} <span class="count">${items.length}</span></h4>

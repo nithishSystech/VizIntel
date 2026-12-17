@@ -279,7 +279,7 @@ function BriefItem({it,step}){
         <div className="item-top"><strong>{it.title}</strong><Tag value={it.tag}/></div>
         {it.detail&&<p className="item-detail">{it.detail}</p>}
         <ItemNote text={it.note}/>
-        {it.ref&&<span className="readout item-ref">{it.ref}</span>}
+        {it.ref&&<span className="readout item-ref">{String(it.ref).replace(/[\s,;/|]+$/,'')}</span>}
         {safeUrl(it.url)&&<a className="item-source" href={safeUrl(it.url)} target="_blank" rel="noreferrer">
           {it.site||hostOf(it.url)}<Icon name="out"/><span className="visually-hidden"> (opens in a new tab)</span></a>}
       </div>

@@ -468,6 +468,14 @@ _CACHE_LOCK = Lock()
 def _text(value, limit):
     return re.sub(r'\s+', ' ', str(value or '')).strip()[:limit]
 
+def _ref(value, limit=240):
+    """Issue IDs, CVEs or KB numbers. A list is cut only between whole IDs, never inside one, and loses no trailing separator."""
+    text = _text(value, 10_000)
+    if len(text) > limit:
+        cut = max(text.rfind(sep, 0, limit + 1) for sep in (',', ';', ' '))
+        text = text[:cut] if cut > 0 else text[:limit]
+    return re.sub(r'[\s,;/|]+$', '', text)
+
 _PLACEHOLDER_RE = re.compile(r"^(no|none|nothing|not (found|available|listed|confirmed)|n/?a|unknown)\b|\bno (official|specific|version-specific|public)\b.*\b(found|note|notes|listed|list|change|changes|information)\b|^(use|see|check) (the )?(current|official|latest)\b", re.I)
 
 def _is_placeholder(item):
@@ -481,7 +489,7 @@ def _section(raw):
     for it in (raw.get('items') if isinstance(raw.get('items'), list) else [])[:limit + 2]:
         if isinstance(it, dict) and _text(it.get('title'), 1) and not _is_placeholder(it) and len(items) < limit:
             items.append(dict(title=_text(it.get('title'), 110), detail=_text(it.get('detail'), 260),
-                              tag=_text(it.get('tag'), 28), note=_text(it.get('note'), 220), ref=_text(it.get('ref'), 40),
+                              tag=_text(it.get('tag'), 28), note=_text(it.get('note'), 220), ref=_ref(it.get('ref')),
                               url=_safe_url(it.get('url'))))
     title = _text(raw.get('title'), 60)
     if not (title and items):

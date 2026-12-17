@@ -348,3 +348,16 @@ class AgentBriefTests(unittest.TestCase):
 
 if __name__ == '__main__':
     unittest.main()
+
+
+class ReferenceTrimTest(unittest.TestCase):
+    def test_long_id_list_is_kept_and_cut_only_between_ids(self):
+        ids = ', '.join(str(22000000 + n) for n in range(8))          # 78 characters: used to be cut at 40
+        self.assertEqual(foundry._ref(ids), ids)
+        cut = foundry._ref(ids, limit=40)
+        self.assertTrue(ids.startswith(cut))
+        self.assertTrue(cut.endswith(str(22000000 + 3)), cut)          # ends on a whole ID, no dangling comma
+
+    def test_trailing_separators_are_removed(self):
+        self.assertEqual(foundry._ref('22008126, 21934202, '), '22008126, 21934202')
+        self.assertEqual(foundry._ref(' CVE-2026-1234; '), 'CVE-2026-1234')
