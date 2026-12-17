@@ -929,7 +929,7 @@ def _order_by_themes(findings, key_points, themes):
             findings[r - 1] = dict(findings[r - 1], theme=t['title'])
     return findings, key_points, themes
 
-OPEN_WEB_DEADLINE = 45  # seconds; a normal search takes about 20-30 s, an occasional one takes minutes
+OPEN_WEB_DEADLINE = 100  # seconds; a search with web or tool calls takes 20-75 s depending on Foundry load, an occasional one minutes
 
 
 def community_pulse(version, topic='', config=None):
