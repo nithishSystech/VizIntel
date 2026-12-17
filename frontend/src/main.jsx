@@ -5,6 +5,7 @@ import '@fontsource/ibm-plex-mono/400.css';
 import '@fontsource/ibm-plex-mono/500.css';
 import './tokens.css';
 import './style.css';
+import {buildReport, printReport} from './report.js';
 
 const SAMPLE_VERSIONS=['2026.3','2026.2','2026.1'];
 const VERSION_RE=/\b(20\d{2}\.\d{1,2}(?:\.\d{1,3})?)\b/;
@@ -1152,25 +1153,19 @@ function App({user}){
     setTimeout(()=>URL.revokeObjectURL(a.href),1000);
   }
 
-  // PDF: the browser's print dialog ("Save as PDF") turns the chat into a client report. The print layout is light,
-  // shows every section expanded, adds a cover header and hides the app's controls.
+  // PDF: a standalone client report built from the chat's data (input, output and every source), saved with the
+  // browser's "Save as PDF". Clients receive this document, not the app.
   function exportPdf(){
     if(!qaList.length) return;
-    const root=document.documentElement;
-    const before={theme:root.dataset.theme,title:document.title};
-    const closed=[...document.querySelectorAll('.feed details:not([open])')];
-    const stamp=new Date().toISOString().slice(0,10);
-    closed.forEach(d=>{d.open=true;});
-    root.dataset.theme='light'; root.dataset.print='report';
-    document.title=`VizIntel report - Tableau ${sessionVersions.join(', ')} - ${stamp}`;   // the PDF's default file name
-    const restore=()=>{
-      closed.forEach(d=>{d.open=false;});
-      root.dataset.theme=before.theme; delete root.dataset.print;
-      document.title=before.title;
-      removeEventListener('afterprint',restore);
-    };
-    addEventListener('afterprint',restore);
-    setTimeout(()=>window.print(),60);   // let the expanded sections lay out first
+    const client=window.prompt('Who is this report for? (optional, shown on the cover)','');
+    if(client===null) return;
+    printReport(buildReport({
+      qaList,
+      agent:foundry?.agent||'vizintel',
+      client:client.trim(),
+      releaseFor:qa=>qa.overview||qa.release_list?releases[familyOf(qa.version)]:null,
+      communityFor:qa=>{const c=qa&&community[commKey(qa.version,qa.overview?'':qa.question)];return c?.status==='done'?c:null;},
+    }));
   }
 
   const agentOk=foundry?.configured;
@@ -1281,19 +1276,6 @@ function App({user}){
           </header>
         )}
 
-        {hasConversation&&(
-          <header className="print-cover" aria-hidden="true" hidden>
-            <div className="print-brand"><Radar mode="idle" size={34} className="print-mark"/><span>VizIntel</span><span className="print-tag">Tableau release intelligence</span></div>
-            <p className="print-kicker">Release briefing</p>
-            <h1 className="print-title">Tableau {sessionVersions.join(' · ')}</h1>
-            <dl className="print-meta">
-              <div><dt>Prepared</dt><dd>{new Date().toLocaleDateString(undefined,{day:'numeric',month:'long',year:'numeric'})}</dd></div>
-              <div><dt>Questions</dt><dd>{qaList.length}</dd></div>
-              <div><dt>Research</dt><dd>Microsoft Foundry agent "{foundry?.agent||'vizintel'}"</dd></div>
-            </dl>
-            <p className="print-note">Official findings come from Tableau release notes and Salesforce Known Issues. Open-source findings are user reports and are labelled as such. Every finding links to its source.</p>
-          </header>
-        )}
         <div className={'feed'+(hasConversation?'':' is-welcome')}>
           {!hasConversation&&(
             <section className="welcome" aria-labelledby="welcome-title">
