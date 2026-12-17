@@ -26,6 +26,23 @@ const SECTION_INTRO = {
   security: 'Security fixes, vulnerabilities and compatibility or requirement changes.',
 };
 
+// ---------- section titles: chat questions become report headings ----------
+// "Want the top business impacts?" -> "Top business impacts"; the exact question is still shown as the input.
+const LEAD_IN = new RegExp('^(?:(?:so|ok|okay|and|also|now|please)[,\\s]+)*(?:' + [
+  'do you (?:want|need)', 'would you like', 'want', 'need', 'show(?: me)?', 'give(?: me)?', 'list', 'tell me(?: about)?',
+  'can you (?:show|give|list|tell)(?: me)?(?: about)?', 'could you (?:show|give|list|tell)(?: me)?(?: about)?', 'explain', 'summari[sz]e',
+  'what (?:are|is|were)', "what's", 'are there(?: any)?', 'is there(?: any)?', 'any', 'i (?:want|need)(?: to (?:know|see))?(?: about)?',
+].join('|') + ')\\s+(?:(?:the|a|an|all|any|some|more|me)\\s+)*', 'i');
+function sectionTitle(qa) {
+  const q = String(qa.question || '').replace(/\s+/g, ' ').trim();
+  if (qa.overview || !q || /^(give me |show me )?(the |a )?(release )?briefing\b/i.test(q)) return `Release briefing: Tableau ${qa.version}`;
+  let t = q.replace(/[?!.\s]+$/, '').replace(LEAD_IN, '').replace(/\s+(please|for me)$/i, '').trim();
+  if (t.length < 4) t = q.replace(/[?!.\s]+$/, '');
+  if (t.length > 90) t = t.slice(0, 90).replace(/\s+\S*$/, '') + '…';
+  return t.charAt(0).toUpperCase() + t.slice(1);
+}
+const askedText = qa => qa.question || `Briefing on Tableau ${qa.version}`;
+
 // ---------- source register: every link in the report gets one number ----------
 function makeRegister() {
   const list = [], index = new Map();
@@ -146,7 +163,7 @@ export function buildReport({qaList, releaseFor, communityFor, agent, client}) {
   const reg = makeRegister();
   const versions = [...new Set(qaList.map(q => q.version).filter(Boolean))];
   const now = new Date();
-  const asked = qaList.map((qa, i) => `<tr><td class="mono">Q${i + 1}</td><td>${esc(qa.question || `Briefing on Tableau ${qa.version}`)}</td>
+  const asked = qaList.map((qa, i) => `<tr><td class="mono">Q${i + 1}</td><td><span class="strong">${esc(sectionTitle(qa))}</span><br/><span class="small muted">Asked: “${esc(askedText(qa))}”</span></td>
       <td class="mono">${esc(qa.version)}</td><td class="small">${esc(fmtDate(qa.answered_at, true))}</td></tr>`).join('');
 
   const summaries = versions.map(v => {
@@ -166,8 +183,8 @@ export function buildReport({qaList, releaseFor, communityFor, agent, client}) {
   const details = qaList.map((qa, i) => {
     const rel = releaseFor(qa), where = `Q${i + 1}`;
     return `<article class="question">
-      <h3>Q${i + 1}. ${esc(qa.question || `Briefing on Tableau ${qa.version}`)}</h3>
-      <table class="kv"><tr><th>Input</th><td>${esc(qa.question || `Briefing on Tableau ${qa.version}`)}</td></tr>
+      <h3>Q${i + 1}. ${esc(sectionTitle(qa))}</h3>
+      <table class="kv"><tr><th>Question asked</th><td>“${esc(askedText(qa))}”</td></tr>
         <tr><th>Tableau version</th><td class="mono">${esc(qa.version)}</td></tr>
         <tr><th>Answered</th><td>${esc(fmtDate(qa.answered_at, true))} by the Microsoft Foundry agent "${esc(qa.agent || agent)}"</td></tr></table>
       <p class="label">Output</p>
@@ -218,7 +235,7 @@ export function buildReport({qaList, releaseFor, communityFor, agent, client}) {
   <p>This report answers the questions below about Tableau ${esc(versions.join(', '))}. Each answer was researched by the VizIntel agent on
     Microsoft Foundry, which reads official Tableau and Salesforce sources and, for the open-web report, public community sources.</p>
   <h4>Input: questions asked</h4>
-  <table class="grid"><thead><tr><th style="width:7%">#</th><th>Question</th><th style="width:12%">Version</th><th style="width:22%">Answered</th></tr></thead><tbody>${asked}</tbody></table>
+  <table class="grid"><thead><tr><th style="width:7%">#</th><th>Topic and question asked</th><th style="width:12%">Version</th><th style="width:22%">Answered</th></tr></thead><tbody>${asked}</tbody></table>
   <h4>Sources consulted</h4>
   <table class="grid"><thead><tr><th style="width:22%">Type</th><th>Sources</th><th style="width:30%">Used for</th></tr></thead><tbody>
     <tr><td><span class="tag ok">Official</span></td><td>Tableau release notes and Help, Salesforce Help and Known Issues, Salesforce security advisories</td><td>New features, known issues, fixes, security, maintenance releases</td></tr>
