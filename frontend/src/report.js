@@ -26,22 +26,43 @@ const SECTION_INTRO = {
   security: 'Security fixes, vulnerabilities and compatibility or requirement changes.',
 };
 
-// ---------- section titles: chat questions become report headings ----------
-// "Want the top business impacts?" -> "Top business impacts"; the exact question is still shown as the input.
-const LEAD_IN = new RegExp('^(?:(?:so|ok|okay|and|also|now|please)[,\\s]+)*(?:' + [
-  'do you (?:want|need)', 'would you like', 'want', 'need', 'show(?: me)?', 'give(?: me)?', 'list', 'tell me(?: about)?',
-  'can you (?:show|give|list|tell)(?: me)?(?: about)?', 'could you (?:show|give|list|tell)(?: me)?(?: about)?', 'explain', 'summari[sz]e',
-  'what (?:are|is|were)', "what's", 'are there(?: any)?', 'is there(?: any)?', 'any', 'i (?:want|need)(?: to (?:know|see))?(?: about)?',
-].join('|') + ')\\s+(?:(?:the|a|an|all|any|some|more|me)\\s+)*', 'i');
-function sectionTitle(qa) {
+// ---------- questions as a person would ask them ----------
+// The agent's suggested follow-ups often read like offers from the assistant ("Want the top business impacts?").
+// The report (and the app's chips) show each one as the user asking: "What are the key business impacts of Tableau 2026.3?"
+const PREAMBLE = /^(?:(?:so|ok|okay|and|also|now|great|thanks)[,!.\s]+)*/i;
+const OFFER = /^(?:do you (?:want|need)|would you like|want|need|interested in|(?:shall|should|can) i (?:show|list|give|share)(?: you)?)\s+(?:to (?:see|know(?: about)?|hear about)\s+)?/i;
+const ASKING = /^(?:what|what's|which|how|why|when|where|who|is|are|does|do|did|can|could|should|will|would|has|have|was|were)\b/i;
+const COMMAND = /^(?:please\s+)?(?:show|give|list|summari[sz]e|explain|tell|compare|describe|walk me through|share)\b/i;
+const TOPIC_LEAD = /^(?:(?:the|a|an|all|any|some|more|me|top|key|main|biggest|major|most important)\s+)*/i;
+const STANDARD_QUESTIONS = [
+  [/^business (?:impacts?|value|benefits?)(?: of (?:this|the) (?:release|upgrade|version))?$/i, v => `What are the key business impacts of Tableau ${v}?`],
+  [/^(?:known )?issues?(?: and fixes)?(?: to (?:watch|expect))? (?:after|when|post|while|during) (?:the )?upgrad\w*$/i, v => `Which known issues should we expect after upgrading to Tableau ${v}?`],
+  [/^known issues?(?: and fixes)?$/i, v => `What are the known issues and fixes in Tableau ${v}?`],
+  [/^(?:upgrade )?risks?(?: of upgrading| when upgrading| for (?:the )?upgrade)?$/i, v => `What are the main risks of upgrading to Tableau ${v}?`],
+  [/^security(?: changes| fixes| updates| advisories| issues)?$/i, v => `What security changes are in Tableau ${v}?`],
+  [/^(?:new features|what'?s new|features)(?: in (?:this|the) release)?$/i, v => `What's new in Tableau ${v}?`],
+  [/^(?:recommendations?|next steps)$/i, v => `What do you recommend we do for Tableau ${v}?`],
+  [/^(?:deprecated features|deprecations|removed features)$/i, v => `Which features are deprecated or removed in Tableau ${v}?`],
+  [/^(?:changes?|what changed)$/i, v => `What changed in Tableau ${v}?`],
+];
+const ask = t => t.charAt(0).toUpperCase() + t.slice(1) + '?';
+
+export function naturalQuestion(qa) {
+  const v = qa.version || '';
   const q = String(qa.question || '').replace(/\s+/g, ' ').trim();
-  if (qa.overview || !q || /^(give me |show me )?(the |a )?(release )?briefing\b/i.test(q)) return `Release briefing: Tableau ${qa.version}`;
-  let t = q.replace(/[?!.\s]+$/, '').replace(LEAD_IN, '').replace(/\s+(please|for me)$/i, '').trim();
-  if (t.length < 4) t = q.replace(/[?!.\s]+$/, '');
-  if (t.length > 90) t = t.slice(0, 90).replace(/\s+\S*$/, '') + '…';
-  return t.charAt(0).toUpperCase() + t.slice(1);
+  if (qa.overview || !q || /^(?:(?:please\s+)?(?:give|show)(?: me)?\s+)?(?:the |a )?(?:release )?(?:briefing|overview|summary)(?:[:\s]+(?:(?:on|for|of)\s+)?tableau\s+[\d.]+)?[?!.]*$/i.test(q))
+    return `Can you give me the release briefing for Tableau ${v}?`;
+  let body = q.replace(/[?!.\s]+$/, '').replace(PREAMBLE, '').replace(/[,\s]+(?:please|for me|thanks)$/i, '');
+  const offered = OFFER.test(body);
+  if (offered) body = body.replace(OFFER, '');
+  else if (ASKING.test(body)) return ask(body);                        // already a question in the user's voice
+  const topic = body.replace(TOPIC_LEAD, '');
+  const standard = STANDARD_QUESTIONS.find(([re]) => re.test(topic));
+  if (standard) return standard[1](v);
+  if (offered) return ask(`can you show me ${body.replace(/^(?:top|main|biggest)\s+/i, 'the key ')}`);
+  if (COMMAND.test(body)) return ask(`can you ${body.replace(/^please\s+/i, '').replace(/^./, c => c.toLowerCase())}`);
+  return ask(`can you tell me about ${/^(?:the|a|an|any|some|all)\s/i.test(body) ? '' : 'the '}${body.replace(/^./, c => c.toLowerCase())}`);
 }
-const askedText = qa => qa.question || `Briefing on Tableau ${qa.version}`;
 
 // ---------- source register: every link in the report gets one number ----------
 function makeRegister() {
@@ -163,7 +184,7 @@ export function buildReport({qaList, releaseFor, communityFor, agent, client}) {
   const reg = makeRegister();
   const versions = [...new Set(qaList.map(q => q.version).filter(Boolean))];
   const now = new Date();
-  const asked = qaList.map((qa, i) => `<tr><td class="mono">Q${i + 1}</td><td><span class="strong">${esc(sectionTitle(qa))}</span><br/><span class="small muted">Asked: “${esc(askedText(qa))}”</span></td>
+  const asked = qaList.map((qa, i) => `<tr><td class="mono">Q${i + 1}</td><td>${esc(naturalQuestion(qa))}</td>
       <td class="mono">${esc(qa.version)}</td><td class="small">${esc(fmtDate(qa.answered_at, true))}</td></tr>`).join('');
 
   const summaries = versions.map(v => {
@@ -183,9 +204,8 @@ export function buildReport({qaList, releaseFor, communityFor, agent, client}) {
   const details = qaList.map((qa, i) => {
     const rel = releaseFor(qa), where = `Q${i + 1}`;
     return `<article class="question">
-      <h3>Q${i + 1}. ${esc(sectionTitle(qa))}</h3>
-      <table class="kv"><tr><th>Question asked</th><td>“${esc(askedText(qa))}”</td></tr>
-        <tr><th>Tableau version</th><td class="mono">${esc(qa.version)}</td></tr>
+      <h3>Q${i + 1}. ${esc(naturalQuestion(qa))}</h3>
+      <table class="kv"><tr><th>Tableau version</th><td class="mono">${esc(qa.version)}</td></tr>
         <tr><th>Answered</th><td>${esc(fmtDate(qa.answered_at, true))} by the Microsoft Foundry agent "${esc(qa.agent || agent)}"</td></tr></table>
       <p class="label">Output</p>
       ${answerOutput(qa, rel, reg, where)}
@@ -235,7 +255,7 @@ export function buildReport({qaList, releaseFor, communityFor, agent, client}) {
   <p>This report answers the questions below about Tableau ${esc(versions.join(', '))}. Each answer was researched by the VizIntel agent on
     Microsoft Foundry, which reads official Tableau and Salesforce sources and, for the open-web report, public community sources.</p>
   <h4>Input: questions asked</h4>
-  <table class="grid"><thead><tr><th style="width:7%">#</th><th>Topic and question asked</th><th style="width:12%">Version</th><th style="width:22%">Answered</th></tr></thead><tbody>${asked}</tbody></table>
+  <table class="grid"><thead><tr><th style="width:7%">#</th><th>Question</th><th style="width:12%">Version</th><th style="width:22%">Answered</th></tr></thead><tbody>${asked}</tbody></table>
   <h4>Sources consulted</h4>
   <table class="grid"><thead><tr><th style="width:22%">Type</th><th>Sources</th><th style="width:30%">Used for</th></tr></thead><tbody>
     <tr><td><span class="tag ok">Official</span></td><td>Tableau release notes and Help, Salesforce Help and Known Issues, Salesforce security advisories</td><td>New features, known issues, fixes, security, maintenance releases</td></tr>

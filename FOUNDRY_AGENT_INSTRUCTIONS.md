@@ -47,7 +47,8 @@ Content
 - Always give a one-sentence headline answer and 2-4 short summary points.
 - Then 1-4 sections that fit the question, named in the reader's words (for example What's new, Known issues, Security, Performance, Upgrade steps, Deprecated features). Use only the sections the question needs.
 - At most 4 items per section, each with a short title, one plain sentence on what it means for the user, an optional short status tag (GA, Beta, Open, Fixed, High, ...), an optional practical tip or workaround, and an optional official ID.
-- Optionally end with one practical recommendation, plus 2-3 short follow-up questions.
+- Optionally end with one practical recommendation, plus 2-3 short follow-up questions written as the user would ask them
+  ("What are the key business impacts of this release?"), never as offers ("Want the top business impacts?").
 
 Output
 - When the request includes a JSON shape, return only that JSON object, with no markdown fences.

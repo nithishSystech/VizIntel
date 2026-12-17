@@ -5,7 +5,7 @@ import '@fontsource/ibm-plex-mono/400.css';
 import '@fontsource/ibm-plex-mono/500.css';
 import './tokens.css';
 import './style.css';
-import {buildReport, printReport} from './report.js';
+import {buildReport, printReport, naturalQuestion} from './report.js';
 
 const SAMPLE_VERSIONS=['2026.3','2026.2','2026.1'];
 const VERSION_RE=/\b(20\d{2}\.\d{1,2}(?:\.\d{1,3})?)\b/;
@@ -716,7 +716,7 @@ function JumpRail({qaList}){
           <li key={i}>
             <button type="button" className={'jump-chip'+(i===active?' is-active':'')} onClick={()=>go(i)}
                     aria-current={i===active?'true':undefined}
-                    title={`${qa.question||`Briefing on Tableau ${qa.version}`} · Tableau ${qa.version}`}>
+                    title={`${naturalQuestion(qa)} · Tableau ${qa.version}`}>
               Q{String(i+1).padStart(2,'0')}
             </button>
           </li>
@@ -739,8 +739,9 @@ function AnswerTurn({qa,index,onFollowUp,disabled,rel,onRetryReleases,comm,onLoa
   const relList=(qa.overview||qa.release_list)&&rel?.status==='done'?rel.releases||[]:[];
   const latest=relList[0];
   const patch=qa.overview&&latest?{latest,family,asked:qa.version!==family?qa.version:null}:null;
-  const followups=[...(qa.followups||[]),
-    ...(latest?[`What changed in Tableau ${latest.title}?`,`Summarise the fixes in the earlier ${family} maintenance releases`,
+  // Suggestions are shown (and sent) as the user would ask them: "What are the key business impacts…?", not "Want the…?"
+  const followups=[...(qa.followups||[]).map(f=>naturalQuestion({question:f,version:qa.version})),
+    ...(latest?[`What changed in Tableau ${latest.title}?`,`Can you summarise the fixes in the earlier ${family} maintenance releases?`,
       `Is ${latest.title} different for Tableau Desktop and Tableau Server?`]:[])]
     .filter((f,i,a)=>a.findIndex(x=>x.toLowerCase()===f.toLowerCase())===i).slice(0,5);
   return (
@@ -1048,7 +1049,7 @@ function App({user}){
     setRailOpen(false);
     // Same idea as the server's is_overview(): an empty question, or one made only of briefing words.
     const looksOverview=!questionText.trim()||(/\b(briefing|brief|overview|recap|summary|summari[sz]e)\b/i.test(questionText)&&questionText.trim().split(/\s+/).length<=10);
-    const shown=questionText.trim()||`Give me the briefing on Tableau ${ver}`;
+    const shown=questionText.trim()||`Can you give me the release briefing for Tableau ${ver}?`;
     const history=qaList;
     if(looksOverview) loadReleases(familyOf(ver));
     const q=questionText.trim();
