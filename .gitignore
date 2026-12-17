@@ -29,3 +29,4 @@ ultimate-ui*/
 # Reference guides from other WizarD apps (kept locally)
 WIZARD_DEPLOYMENT_GUIDE.md
 AZURE_ENTRA_ID_AND_WIZARD_SSO_SETUP_GUIDE.md
+frontend/.vite/
