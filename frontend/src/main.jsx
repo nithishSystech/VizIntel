@@ -1282,7 +1282,7 @@ function App({user}){
         )}
 
         {hasConversation&&(
-          <header className="print-cover" aria-hidden="true">
+          <header className="print-cover" aria-hidden="true" hidden>
             <div className="print-brand"><Radar mode="idle" size={34} className="print-mark"/><span>VizIntel</span><span className="print-tag">Tableau release intelligence</span></div>
             <p className="print-kicker">Release briefing</p>
             <h1 className="print-title">Tableau {sessionVersions.join(' · ')}</h1>

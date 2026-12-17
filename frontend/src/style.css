@@ -1121,7 +1121,7 @@ a { color: inherit; }
   .feed { max-width: none !important; padding: 0 !important; gap: 10mm; }
 
   /* cover */
-  .print-cover {
+  .print-cover, .print-cover[hidden] {
     display: block; margin: 0 0 8mm; padding: 0 0 6mm;
     border-bottom: 2px solid var(--accent);
   }
