@@ -630,6 +630,7 @@ function Icon({name}){
     arrow:<path d="M5 12h13M13 6l6 6-6 6"/>,
     up:<path d="M12 19V5M6 11l6-6 6 6"/>,
     chevUp:<path d="M6 15l6-6 6 6"/>,
+    file:<><path d="M14 3H7a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h10a2 2 0 0 0 2-2V8z"/><path d="M14 3v5h5M9 13h6M9 17h4"/></>,
     logout:<path d="M15 4h3a2 2 0 0 1 2 2v12a2 2 0 0 1-2 2h-3M10 8l-4 4 4 4M6 12h10"/>,
     chevDown:<path d="M6 9l6 6 6-6"/>,
     toEnd:<path d="M12 4v11M7 10l5 5 5-5M5 20h14"/>,
@@ -1151,6 +1152,27 @@ function App({user}){
     setTimeout(()=>URL.revokeObjectURL(a.href),1000);
   }
 
+  // PDF: the browser's print dialog ("Save as PDF") turns the chat into a client report. The print layout is light,
+  // shows every section expanded, adds a cover header and hides the app's controls.
+  function exportPdf(){
+    if(!qaList.length) return;
+    const root=document.documentElement;
+    const before={theme:root.dataset.theme,title:document.title};
+    const closed=[...document.querySelectorAll('.feed details:not([open])')];
+    const stamp=new Date().toISOString().slice(0,10);
+    closed.forEach(d=>{d.open=true;});
+    root.dataset.theme='light'; root.dataset.print='report';
+    document.title=`VizIntel report - Tableau ${sessionVersions.join(', ')} - ${stamp}`;   // the PDF's default file name
+    const restore=()=>{
+      closed.forEach(d=>{d.open=false;});
+      root.dataset.theme=before.theme; delete root.dataset.print;
+      document.title=before.title;
+      removeEventListener('afterprint',restore);
+    };
+    addEventListener('afterprint',restore);
+    setTimeout(()=>window.print(),60);   // let the expanded sections lay out first
+  }
+
   const agentOk=foundry?.configured;
   const errorNotice=askError&&(
     <div className="notice notice-error" role="alert">
@@ -1248,13 +1270,30 @@ function App({user}){
             </div>
             <div className="stage-actions">
               <span className="readout">{qaList.length} {qaList.length===1?'answer':'answers'}</span>
-              <button type="button" className="ghost-btn" onClick={exportTranscript} disabled={!qaList.length}>
-                <Icon name="download"/><span>Export</span>
+              <button type="button" className="ghost-btn export-pdf" onClick={exportPdf} disabled={!qaList.length}
+                      title="Create a PDF report to share (choose Save as PDF in the print dialog)">
+                <Icon name="file"/><span>PDF report</span>
+              </button>
+              <button type="button" className="ghost-btn" onClick={exportTranscript} disabled={!qaList.length} title="Download as a Markdown text file">
+                <Icon name="download"/><span>Markdown</span>
               </button>
             </div>
           </header>
         )}
 
+        {hasConversation&&(
+          <header className="print-cover" aria-hidden="true">
+            <div className="print-brand"><Radar mode="idle" size={34} className="print-mark"/><span>VizIntel</span><span className="print-tag">Tableau release intelligence</span></div>
+            <p className="print-kicker">Release briefing</p>
+            <h1 className="print-title">Tableau {sessionVersions.join(' · ')}</h1>
+            <dl className="print-meta">
+              <div><dt>Prepared</dt><dd>{new Date().toLocaleDateString(undefined,{day:'numeric',month:'long',year:'numeric'})}</dd></div>
+              <div><dt>Questions</dt><dd>{qaList.length}</dd></div>
+              <div><dt>Research</dt><dd>Microsoft Foundry agent "{foundry?.agent||'vizintel'}"</dd></div>
+            </dl>
+            <p className="print-note">Official findings come from Tableau release notes and Salesforce Known Issues. Open-source findings are user reports and are labelled as such. Every finding links to its source.</p>
+          </header>
+        )}
         <div className={'feed'+(hasConversation?'':' is-welcome')}>
           {!hasConversation&&(
             <section className="welcome" aria-labelledby="welcome-title">

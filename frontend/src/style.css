@@ -1100,3 +1100,53 @@ a { color: inherit; }
 .user-signout svg { width: 16px; height: 16px; }
 .user-signout:hover { color: var(--ink); background: var(--surface-2); }
 .user-signout:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+
+/* ---------- PDF report (print) ---------- */
+.print-cover { display: none; }
+
+@page { size: A4; margin: 16mm 14mm 18mm; @bottom-right { content: "Page " counter(page) " of " counter(pages); font: 9pt "IBM Plex Sans Variable", sans-serif; color: #5b6b67; } @bottom-left { content: "VizIntel · Tableau release intelligence"; font: 9pt "IBM Plex Sans Variable", sans-serif; color: #5b6b67; } }
+
+@media print {
+  :root { --bg: #ffffff; --surface: #ffffff; }
+  html, body { background: #fff !important; }
+  * { -webkit-print-color-adjust: exact; print-color-adjust: exact; box-shadow: none !important; backdrop-filter: none !important; animation: none !important; transition: none !important; }
+
+  /* app chrome away */
+  .rail, .mobile-bar, .rail-scrim, .skip-link, .stage-bar, .composer, .jump-rail, .followups,
+  .copy-btn, .release-retry, .community-panel.is-idle, .community-panel.is-loading, .notice, .feed-end,
+  .welcome, button { display: none !important; }
+
+  .shell { display: block; min-height: 0; }
+  .stage { min-height: 0; overflow: visible; }
+  .feed { max-width: none !important; padding: 0 !important; gap: 10mm; }
+
+  /* cover */
+  .print-cover {
+    display: block; margin: 0 0 8mm; padding: 0 0 6mm;
+    border-bottom: 2px solid var(--accent);
+  }
+  .print-brand { display: flex; align-items: center; gap: 8px; font-weight: 650; font-size: 13pt; color: var(--ink); }
+  .print-mark { width: 34px; height: 34px; }
+  .print-tag { margin-left: auto; font-size: 9pt; font-weight: 500; color: var(--ink-muted); }
+  .print-kicker { margin: 10mm 0 2mm; font-family: var(--font-mono); font-size: 9pt; letter-spacing: .12em; text-transform: uppercase; color: var(--accent); }
+  .print-title { margin: 0 0 5mm; font-family: var(--font-display); font-size: 26pt; font-weight: 650; letter-spacing: -.02em; color: var(--ink); }
+  .print-meta { display: flex; gap: 10mm; margin: 0 0 4mm; }
+  .print-meta div { display: flex; flex-direction: column; gap: 1mm; }
+  .print-meta dt { font-size: 8pt; letter-spacing: .08em; text-transform: uppercase; color: var(--ink-muted); }
+  .print-meta dd { margin: 0; font-size: 10.5pt; color: var(--ink); }
+  .print-note { margin: 0; font-size: 9pt; line-height: 1.5; color: var(--ink-muted); max-width: 160mm; }
+
+  /* each question starts on a new page after the first, and cards never split */
+  .turn { gap: 4mm; }
+  .turn + .turn { break-before: page; }
+  .query-text { font-size: 15pt; break-after: avoid; }
+  .answer-panel, .brief-section, .finding, .openweb-theme, .feature-card, .issue-row, .release-card, .collection tr,
+  .sources li, .recommendation { break-inside: avoid; }
+  h2, h3, h4, .section-label { break-after: avoid; }
+
+  /* links stay clickable in the PDF; keep them readable */
+  a { color: var(--accent) !important; text-decoration: none; }
+  details > summary { list-style: none; }
+  details > summary::-webkit-details-marker { display: none; }
+  .collection-table { font-size: 8.5pt; }
+}
